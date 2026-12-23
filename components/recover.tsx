@@ -12,6 +12,12 @@ import {
   Wallet,
 } from "lucide-react";
 import { explorerAddressUrl } from "@/lib/chains";
+import {
+  ETHEREUM_CHAIN_ID,
+  ethereumChainName,
+  isEthereumMainnet,
+  lookalikeToken,
+} from "@/lib/recover-eth-tokens";
 import { quantity, short } from "@/lib/format";
 import type { RecoverItem } from "@/lib/recover-classify";
 import type { Scan } from "@/lib/types";
@@ -38,6 +44,8 @@ type SolanaProvider = {
 
 type EthereumProvider = {
   request: (args: { method: string; params?: unknown[] }) => Promise<unknown>;
+  on?: (event: string, listener: (value: string) => void) => void;
+  removeListener?: (event: string, listener: (value: string) => void) => void;
 };
 
 declare global {
@@ -76,14 +84,30 @@ export function RecoverPanel({
   const [wallet, setWallet] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
   const [burnAck, setBurnAck] = useState(false);
+  const [lookalikeAck, setLookalikeAck] = useState(false);
+  const [walletChain, setWalletChain] = useState("");
   const live = scan.mode === "live";
   useEffect(() => {
     setReport(null);
     setSelected([]);
     setBurnAck(false);
+    setLookalikeAck(false);
     setPhase("idle");
     if (scan.mode === "live" && scan.chain !== "bitcoin") void load();
   }, [scan.address, scan.mode, scan.chain]);
+  useEffect(() => {
+    if (scan.chain !== "ethereum" || !window.ethereum) return;
+    const provider = window.ethereum;
+    const readChain = () => {
+      void provider
+        .request({ method: "eth_chainId" })
+        .then((chainId) => setWalletChain(String(chainId)))
+        .catch(() => setWalletChain(""));
+    };
+    readChain();
+    provider.on?.("chainChanged", readChain);
+    return () => provider.removeListener?.("chainChanged", readChain);
+  }, [scan.chain, wallet]);
   const matching =
     wallet &&
     (scan.chain === "ethereum"
@@ -105,6 +129,14 @@ export function RecoverPanel({
   );
   const chosen = actionable.filter((item) => selected.includes(item.id));
   const burning = chosen.some((item) => item.kind === "burn");
+  const lookalikes = chosen.filter((item) =>
+    lookalikeToken(item.symbol, item.mint || item.account),
+  );
+  const wrongChain =
+    scan.chain === "ethereum" &&
+    Boolean(wallet) &&
+    Boolean(walletChain) &&
+    !isEthereumMainnet(walletChain);
   const groups = [
     {
       title: "Close accounts and reclaim rent",
@@ -137,10 +169,16 @@ export function RecoverPanel({
       setReport(next);
       setSelected(
         next.items
-          .filter((item) => item.actionable && item.kind !== "burn")
+          .filter(
+            (item) =>
+              item.actionable &&
+              item.kind !== "burn" &&
+              !lookalikeToken(item.symbol, item.mint || item.account),
+          )
           .map((item) => item.id),
       );
       setBurnAck(false);
+      setLookalikeAck(false);
     } catch (cause) {
       onError(
         cause instanceof Error
@@ -162,6 +200,8 @@ export function RecoverPanel({
           method: "eth_requestAccounts",
         })) as string[];
         setWallet(accounts[0] ?? "");
+        const chainId = await window.ethereum.request({ method: "eth_chainId" });
+        setWalletChain(String(chainId));
         return;
       }
       const provider = solanaProvider();
@@ -187,6 +227,17 @@ export function RecoverPanel({
       onError("Confirm that the selected tokens will be destroyed before signing.");
       return;
     }
+    if (
+      items.some(
+        (item) =>
+          ids.includes(item.id) &&
+          lookalikeToken(item.symbol, item.mint || item.account),
+      ) &&
+      !lookalikeAck
+    ) {
+      onError("Confirm the lookalike token contracts before revoking them.");
+      return;
+    }
     setActing(true);
     setPhase("preparing");
     onError("");
@@ -194,6 +245,7 @@ export function RecoverPanel({
       const prepared = await readJson<{
         transactions?: string[];
         calls?: { to: string; data: string }[];
+        blocked?: { id: string; reason: string }[];
       }>("/api/recover/prepare", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -202,12 +254,36 @@ export function RecoverPanel({
       setPhase("signing");
       if (scan.chain === "ethereum") {
         if (!window.ethereum) throw new Error("Connect an Ethereum wallet first.");
+        await ensureEthereumMainnet(window.ethereum);
+        setWalletChain(ETHEREUM_CHAIN_ID);
+        if (prepared.blocked?.length) {
+          onNotice(
+            prepared.blocked.length +
+              " selected revoke" +
+              (prepared.blocked.length === 1 ? "" : "s") +
+              " would fail on chain and " +
+              (prepared.blocked.length === 1 ? "was" : "were") +
+              " not sent.",
+          );
+        }
         for (const call of prepared.calls ?? []) {
           const hash = (await window.ethereum.request({
             method: "eth_sendTransaction",
-            params: [{ from: scan.address, to: call.to, data: call.data }],
+            params: [
+              {
+                from: scan.address,
+                to: call.to,
+                data: call.data,
+                value: "0x0",
+                chainId: ETHEREUM_CHAIN_ID,
+              },
+            ],
           })) as string;
           onNotice("Revoke submitted: " + short(hash, 6));
+          setPhase("sending");
+          await waitForEthereumReceipt(window.ethereum, hash);
+          onNotice("Revoke confirmed: " + short(hash, 6));
+          setPhase("signing");
         }
       } else {
         const provider = solanaProvider();
@@ -246,8 +322,8 @@ export function RecoverPanel({
       <section className="data-panel recover-panel">
         <div className="panel-heading">
           <div>
-            <h2>{scan.chain === "ethereum" ? "Revoke approvals" : "Get SOL back"}</h2>
-            <p>Scan a live address before any recover action is shown.</p>
+            <h2>{scan.chain === "ethereum" ? "Revoke" : "Recover"}</h2>
+            <p>Scan a live address first.</p>
           </div>
         </div>
       </section>
@@ -258,13 +334,16 @@ export function RecoverPanel({
     <section className="data-panel recover-panel">
       <div className="panel-heading">
         <div>
-          <h2>{scan.chain === "ethereum" ? "Revoke approvals" : "Get SOL back"}</h2>
+          <h2>{scan.chain === "ethereum" ? "Revoke" : "Recover"}</h2>
           <p>
             {scan.chain === "ethereum"
-              ? "Review spenders that can still move tokens or NFTs. Revoking blocks that spender. Your tokens stay in the wallet."
-              : "See what leaves each account and what returns to the wallet. Empty accounts are selected for you. Burns stay off until you choose them."}
+              ? "The spender loses access. Tokens and NFTs stay in the wallet."
+              : scan.chain === "bitcoin"
+                ? "Bitcoin has no rent accounts or token approvals."
+                : "Empty accounts are selected. Burns stay off until you choose them."}
           </p>
         </div>
+        {scan.chain !== "bitcoin" && (
         <div className="recover-actions">
           <button className="secondary-button" onClick={load} disabled={loading || acting}>
             {loading ? <LoaderCircle className="spin" size={14} /> : <Unlock size={14} />}
@@ -279,35 +358,38 @@ export function RecoverPanel({
             {wallet ? short(wallet, 4) : "Connect wallet"}
           </button>
         </div>
+        )}
       </div>
-      {scan.chain === "bitcoin" ? (
-        <p className="empty-message">
-          Bitcoin has no locked rent or token approvals to recover.
-        </p>
-      ) : !report && !loading ? (
+      {scan.chain !== "bitcoin" && !report && !loading ? (
         <p className="recover-preview">
           {scan.chain === "ethereum"
-            ? "Live approvals will appear here as a before-and-after of the spender, token, and remaining permission."
-            : "Live recover items will appear here as a before-and-after of the actual account, amount and destination."}
+            ? "Approvals will appear here with what changes after each revoke."
+            : "Recoverable accounts will appear here with what the wallet receives."}
         </p>
       ) : null}
       {loading && (
         <p className="loading-text recover-loading">
           <LoaderCircle className="spin" size={14} />
           {scan.chain === "ethereum"
-            ? "Reading current token and NFT approvals."
-            : "Reading accounts and current approvals."}
+              ? "Reading approvals."
+                : "Reading recoverable accounts."}
         </p>
       )}
       {acting && (
         <ol className="recover-steps" aria-label="Recover progress">
-          {(
-            [
-              ["preparing", "Prepare the exact instructions"],
-              ["signing", "Approve in your wallet"],
-              ["sending", "Send the signed transaction"],
-              ["refreshing", "Reload the remaining items"],
-            ] as const
+          {(scan.chain === "ethereum"
+            ? ([
+                ["preparing", "Switch to Ethereum and prepare"],
+                ["signing", "Confirm one revoke in the wallet"],
+                ["sending", "Wait for that revoke to confirm"],
+                ["refreshing", "Reload the remaining approvals"],
+              ] as const)
+            : ([
+                ["preparing", "Prepare the exact instructions"],
+                ["signing", "Approve in your wallet"],
+                ["sending", "Send the signed transaction"],
+                ["refreshing", "Reload the remaining items"],
+              ] as const)
           ).map(([key, label], index) => (
             <li
               key={key}
@@ -325,7 +407,7 @@ export function RecoverPanel({
         <>
           <div className="recover-summary">
             <div>
-              <span>{scan.chain === "ethereum" ? "Live approvals" : "You can get back"}</span>
+              <span>{scan.chain === "ethereum" ? "Approvals" : "You can get back"}</span>
               <strong>
                 {scan.chain === "solana"
                   ? quantity(
@@ -333,8 +415,13 @@ export function RecoverPanel({
                         .filter((item) => item.kind !== "burn" || burnAck)
                         .reduce((sum, item) => sum + item.reclaimSol, 0),
                     ) + " SOL"
-                  : actionable.length + " approval(s)"}
+                  : actionable.length +
+                    (actionable.length === 1 ? " approval" : " approvals")}
               </strong>
+              <span>
+                {chosen.length} selected
+                {burning ? " · includes a burn" : ""}
+              </span>
             </div>
             <div>
               <span>Wallet</span>
@@ -348,62 +435,100 @@ export function RecoverPanel({
               {!matching && (
                 <span>Connect the same wallet to sign.</span>
               )}
+              {matching && wrongChain && (
+                <span>
+                  Wallet is on {ethereumChainName(walletChain)}. Revoke needs Ethereum.
+                </span>
+              )}
             </div>
             <button
               className="primary-button"
-              disabled={acting || !matching || !selected.length || (burning && !burnAck)}
+              disabled={
+                acting ||
+                !matching ||
+                !selected.length ||
+                (burning && !burnAck) ||
+                (lookalikes.length > 0 && !lookalikeAck)
+              }
               onClick={() => run(selected)}
             >
               {acting ? <LoaderCircle className="spin" size={14} /> : <ShieldCheck size={14} />}
               {scan.chain === "solana" ? "Sign in wallet" : "Revoke selected"}
             </button>
           </div>
-          {chosen.length > 0 && (
-            <p className="recover-chosen">
-              {chosen.length} selected
-              {burning ? " · includes a burn" : ""}
-            </p>
-          )}
           {report.warnings.map((warning) => (
             <p className="recover-warning" key={warning}>
               {warning}
             </p>
           ))}
           {groups.length ? (
-            groups.map((group) => (
-              <div key={group.title} className="recover-group">
-                <h3>{group.title}</h3>
-                <ul className="recover-list">
-                  {group.items.map((item) => (
-                    <li key={item.id} className="recover-item">
-                      <label className="recover-select">
+            groups.map((group) => {
+              const groupIds = group.items
+                .filter((item) => item.actionable)
+                .map((item) => item.id);
+              const groupSelected = groupIds.filter((id) => selected.includes(id));
+              return (
+                <div key={group.title} className="recover-group">
+                  <div className="recover-group-head">
+                    <h3>
+                      {group.title}
+                      <span>{group.items.length}</span>
+                    </h3>
+                    {groupIds.length > 0 && (
+                      <label className="recover-select-all">
                         <input
                           type="checkbox"
-                          checked={selected.includes(item.id)}
-                          disabled={!item.actionable || acting}
+                          checked={groupSelected.length === groupIds.length}
+                          disabled={acting}
                           onChange={(event) =>
                             setSelected((current) =>
                               event.target.checked
-                                ? [...current, item.id]
-                                : current.filter((id) => id !== item.id),
+                                ? [...new Set([...current, ...groupIds])]
+                                : current.filter((id) => !groupIds.includes(id)),
                             )
                           }
                         />
-                        <span>{labelFor(item)}</span>
+                        Select all
                       </label>
-                      <ActionVisual item={item} wallet={scan.address} />
-                      <p className="recover-detail">{item.detail}</p>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))
+                    )}
+                  </div>
+                  <ul className="recover-list">
+                    {group.items.map((item) => (
+                      <li key={item.id} className="recover-item">
+                        <label className="recover-select">
+                          <input
+                            type="checkbox"
+                            checked={selected.includes(item.id)}
+                            disabled={!item.actionable || acting}
+                            onChange={(event) =>
+                              setSelected((current) =>
+                                event.target.checked
+                                  ? [...current, item.id]
+                                  : current.filter((id) => id !== item.id),
+                              )
+                            }
+                          />
+                          <span>
+                          {!item.actionable && scan.chain === "ethereum"
+                            ? "Cannot revoke"
+                            : lookalikeToken(item.symbol, item.mint || item.account)
+                              ? "Lookalike " + (item.symbol || "token")
+                              : labelFor(item)}
+                        </span>
+                        </label>
+                        <ActionVisual item={item} wallet={scan.address} />
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              );
+            })
           ) : (
             <p className="empty-message">
               <Check size={14} />{" "}
               {scan.chain === "ethereum"
-                ? "No live approvals were found in this pass."
-                : "Nothing recoverable was found in this pass."}
+                ? "No approvals found in this scan."
+                : "Nothing recoverable found in this scan."}
             </p>
           )}
           {burning && (
@@ -416,9 +541,20 @@ export function RecoverPanel({
               I understand the selected tokens and NFTs will be destroyed.
             </label>
           )}
+          {lookalikes.length > 0 && (
+            <label className="recover-burn-ack">
+              <input
+                type="checkbox"
+                checked={lookalikeAck}
+                onChange={(event) => setLookalikeAck(event.target.checked)}
+              />
+              I understand the selected lookalike contracts are not the real tokens.
+              Revoking only sets those allowances to 0 and sends 0 ETH.
+            </label>
+          )}
           <p className="recover-footnote">
             {scan.chain === "ethereum"
-              ? "Your wallet may label a revoke as an approval for 0. That is the revoke. Tokens and NFTs stay in the wallet. "
+              ? "A wallet may call this an approval for 0. That is the revoke. Each one confirms before the next is sent. "
               : "Closing and extra-rent withdrawals keep your remaining tokens. Burns destroy the selected balance, then return the rent. USDC, USDT and major staking tokens stay protected. "}
             {scan.chain !== "bitcoin" && (
               <a href={explorerAddressUrl(scan.chain, scan.address)}>
@@ -437,14 +573,77 @@ function stepDone(phase: Phase, key: Phase) {
   return order.indexOf(phase) > order.indexOf(key);
 }
 
+async function waitForEthereumReceipt(provider: EthereumProvider, hash: string) {
+  for (let attempt = 0; attempt < 40; attempt++) {
+    const receipt = (await provider.request({
+      method: "eth_getTransactionReceipt",
+      params: [hash],
+    })) as { status?: string } | null;
+    if (receipt) {
+      if (receipt.status === "0x0" || receipt.status === "0")
+        throw new Error(
+          "The revoke was mined but failed. The approval is still live.",
+        );
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+  }
+  throw new Error(
+    "The revoke was submitted but has not confirmed yet. Refresh in a moment before sending another.",
+  );
+}
+
+async function ensureEthereumMainnet(provider: EthereumProvider) {
+  const current = String(await provider.request({ method: "eth_chainId" }));
+  if (isEthereumMainnet(current)) return;
+  try {
+    await provider.request({
+      method: "wallet_switchEthereumChain",
+      params: [{ chainId: ETHEREUM_CHAIN_ID }],
+    });
+  } catch (cause) {
+    const code =
+      cause && typeof cause === "object" && "code" in cause
+        ? Number((cause as { code?: number }).code)
+        : 0;
+    if (code !== 4902)
+      throw new Error(
+        "Switch MetaMask to Ethereum before revoking. These approvals are on Ethereum, and the wallet is on " +
+          ethereumChainName(current) +
+          ".",
+      );
+    await provider.request({
+      method: "wallet_addEthereumChain",
+      params: [
+        {
+          chainId: ETHEREUM_CHAIN_ID,
+          chainName: "Ethereum Mainnet",
+          nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+          rpcUrls: ["https://ethereum.publicnode.com"],
+          blockExplorerUrls: ["https://etherscan.io"],
+        },
+      ],
+    });
+  }
+  const next = String(await provider.request({ method: "eth_chainId" }));
+  if (!isEthereumMainnet(next))
+    throw new Error("The wallet is still not on Ethereum. Switch networks, then revoke again.");
+}
+
 function ActionVisual({ item, wallet }: { item: RecoverItem; wallet: string }) {
-  const visual = visualFor(item, wallet);
+  const visual = item.actionable
+    ? visualFor(item, wallet)
+    : {
+        fromTitle: "Approval still live",
+        fromDetail: item.detail,
+        toTitle: "Revoke blocked",
+        toDetail: "The contract rejects this change, so no transaction is sent",
+      };
   return (
-    <div className="recover-flow">
+    <div className="recover-flow" title={item.detail}>
       <FlowNode title={visual.fromTitle} detail={visual.fromDetail} />
-      <div className="recover-flow-action">
-        <ArrowRight size={16} />
-        <span>{visual.action}</span>
+      <div className="recover-flow-action" aria-hidden="true">
+        <ArrowRight size={14} />
       </div>
       <FlowNode title={visual.toTitle} detail={visual.toDetail} accent />
     </div>
@@ -571,13 +770,26 @@ function visualFor(item: RecoverItem, wallet: string) {
       toDetail: short(wallet, 5) + " · idle stake returns as native SOL",
     };
   }
+  if (item.kind === "operator" && item.tokenId) {
+    return {
+      fromTitle: "Spender can move NFT #" + item.tokenId,
+      fromDetail:
+        short(item.spender || "", 8) +
+        " · collection " +
+        short(item.account, 8) +
+        (item.symbol ? " · " + item.symbol : ""),
+      action: "Clear NFT approval",
+      toTitle: "NFT approval cleared",
+      toDetail: "The NFT stays in the wallet · that spender can no longer transfer it",
+    };
+  }
   if (item.kind === "operator") {
     return {
       fromTitle: "Operator can move the collection",
       fromDetail:
-        short(item.spender || "", 5) +
+        short(item.spender || "", 8) +
         " · collection " +
-        short(item.account, 5) +
+        short(item.account, 8) +
         (item.symbol ? " · " + item.symbol : ""),
       action: "Set operator off",
       toTitle: "Operator approval cleared",
@@ -590,9 +802,9 @@ function visualFor(item: RecoverItem, wallet: string) {
         ? "Permit2 can move unlimited " + tokenLabel(item)
         : "Permit2 can move " + tokenLabel(item),
       fromDetail:
-        short(item.spender || "", 5) +
+        short(item.spender || "", 8) +
         " · token " +
-        short(item.mint || item.account, 5) +
+        short(item.mint || item.account, 8) +
         " · Permit2 permission still live",
       action: "Clear Permit2 allowance",
       toTitle: "Permit2 spender blocked",
@@ -603,12 +815,15 @@ function visualFor(item: RecoverItem, wallet: string) {
   }
   return {
     fromTitle: item.unlimited
-      ? "Unlimited " + tokenLabel(item) + " allowance"
+      ? "Unlimited " +
+        (lookalikeToken(item.symbol, item.mint || item.account) ? "lookalike " : "") +
+        tokenLabel(item) +
+        " allowance"
       : "Spender can move " + tokenLabel(item),
     fromDetail:
-      short(item.spender || "", 5) +
+      short(item.spender || "", 8) +
       " · token " +
-      short(item.mint || item.account, 5) +
+      short(item.mint || item.account, 8) +
       (item.unlimited ? " · unlimited allowance" : " · allowance still live"),
     action: "Set allowance to 0",
     toTitle: "Spender blocked",
@@ -624,8 +839,9 @@ function labelFor(item: RecoverItem) {
   if (item.kind === "revoke") return "Revoke delegate";
   if (item.kind === "stake-withdraw") return "Withdraw idle stake";
   if (item.kind === "excess-rent") return "Withdraw extra rent";
-  if (item.kind === "burn") return "Burn " + tokenHeld(item);
+  if (item.kind === "burn") return "Burn " + tokenLabel(item);
   if (item.kind === "pump-claim") return "Claim Pump.fun rewards";
+  if (item.kind === "operator" && item.tokenId) return "Clear NFT approval";
   if (item.kind === "operator") return "Clear NFT operator";
   if (item.kind === "permit2") return "Revoke Permit2 approval";
   return "Revoke token approval";

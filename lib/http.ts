@@ -16,6 +16,7 @@ const ALLOWED_HOSTS = new Set([
   "cloudflare-eth.com",
   "api.ethplorer.io",
   "api.etherscan.io",
+  "api.routescan.io",
 ]);
 
 function isPrivateIp(ip: string) {

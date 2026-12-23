@@ -45,6 +45,7 @@ export type RecoverItem = {
   delegate?: string;
   spender?: string;
   allowance?: string;
+  tokenId?: string;
   unlimited?: boolean;
   closeable?: boolean;
   actionable: boolean;

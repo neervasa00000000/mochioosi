@@ -30,7 +30,7 @@ Set HELIUS_API_KEY for Helius RPC and DAS metadata, including compressed NFTs. A
 - Filtering for executable/program-owned accounts and native transfers below 0.00001 SOL.
 - Up to 16 counterparties per scan and up to 48 graph nodes after expansion.
 - Browser-local saved addresses and JSON export.
-- Recover tools for empty Solana token-account rent, extra rent above the live minimum, wrapped SOL, Pump.fun cashback, token delegates, idle stake, optional token and NFT burns, and Ethereum token, NFT, and Permit2 approvals. mochioosi never takes a private key or a service fee; the connected wallet signs each action. Ethereum approval checks use held tokens, common spenders, recent history, and optional `ETHERSCAN_API_KEY` for older unknown spenders.
+- Recover tools for empty Solana token-account rent, extra rent above the live minimum, wrapped SOL, Pump.fun cashback, token delegates, idle stake, optional token and NFT burns, and Ethereum token, NFT, and Permit2 approvals. mochioosi never takes a private key or a service fee; the connected wallet signs each action. Ethereum approval checks read full approval history, confirm each permission on-chain, and include held tokens plus common spenders. Optional `ETHERSCAN_API_KEY` is a backup history source.
 - Optional Redis cache and PostgreSQL scan snapshots.
 - An explicit coverage panel and partial-result notices.
 

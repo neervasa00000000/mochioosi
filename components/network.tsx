@@ -41,7 +41,10 @@ export function Network({
           data: {
             id: node.address,
             label: node.label,
-            display: node.label + "\n" + short(node.address),
+            display:
+              node.role === "origin"
+                ? "This wallet\n" + short(node.address, 4)
+                : short(node.address, 4),
             role: node.role,
           },
           position:
@@ -91,18 +94,18 @@ export function Network({
         {
           selector: "node",
           style: {
-            "background-color": "#e7eeea",
-            "border-color": "#6b897d",
+            "background-color": "#EAE6DD",
+            "border-color": "#767268",
             "border-width": 1.5,
-            width: 42,
-            height: 42,
+            width: 40,
+            height: 40,
             label: "data(display)",
-            color: "#3d4b4a",
-            "font-family": "Arial, sans-serif",
-            "font-size": 11,
+            color: "#161614",
+            "font-family": "IBM Plex Mono, ui-monospace, monospace",
+            "font-size": 10,
             "font-weight": 500,
             "text-valign": "bottom",
-            "text-margin-y": 12,
+            "text-margin-y": 10,
             "text-wrap": "wrap",
             "text-max-width": "150px",
           },
@@ -110,22 +113,22 @@ export function Network({
         {
           selector: 'node[role = "origin"]',
           style: {
-            "background-color": "#ed744a",
-            "border-color": "#fff5ef",
-            "border-width": 9,
-            width: 59,
-            height: 59,
-            "font-weight": 700,
-            "font-size": 12,
-            color: "#1f302e",
+            "background-color": "#D94E28",
+            "border-color": "#FAF8F4",
+            "border-width": 6,
+            width: 56,
+            height: 56,
+            "font-weight": 600,
+            "font-size": 11,
+            color: "#161614",
           },
         },
         {
           selector: 'node[role = "service"]',
           style: {
             shape: "round-rectangle",
-            "background-color": "#e5e5e9",
-            "border-color": "#a6a8b0",
+            "background-color": "#E4E6EB",
+            "border-color": "#6D7380",
           },
         },
         {
@@ -136,17 +139,18 @@ export function Network({
           selector: "edge",
           style: {
             width: 1.5,
-            "line-color": "#b6c8be",
-            "target-arrow-color": "#93ada0",
+            "line-color": "#C8C2B6",
+            "target-arrow-color": "#8A857B",
             "target-arrow-shape": "triangle",
             "curve-style": "bezier",
             label: "data(display)",
-            "font-size": 10,
-            color: "#77867f",
+            "font-family": "IBM Plex Mono, ui-monospace, monospace",
+            "font-size": 9.5,
+            color: "#5B5952",
             "text-rotation": "autorotate",
-            "text-background-color": "#f6f8f6",
+            "text-background-color": "#FAF8F4",
             "text-background-opacity": 1,
-            "text-background-padding": "4px",
+            "text-background-padding": "3px",
           },
         },
         {
@@ -154,16 +158,16 @@ export function Network({
           style: {
             "line-style": "dashed",
             "target-arrow-shape": "none",
-            "line-color": "#ada7bc",
+            "line-color": "#8A8296",
           },
         },
         {
           selector: "node:selected",
-          style: { "border-color": "#152e27", "border-width": 3 },
+          style: { "border-color": "#161614", "border-width": 3 },
         },
         {
           selector: "edge:selected",
-          style: { "line-color": "#477660", width: 3 },
+          style: { "line-color": "#D94E28", width: 2.5 },
         },
       ],
     });

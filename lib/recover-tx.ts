@@ -16,6 +16,7 @@ import {
   PUMP_CLOSE_ACCUMULATOR,
   pumpAddresses,
 } from "./recover-pump-ix";
+import { PERMIT2 } from "./recover-eth-spenders";
 
 const TOKEN_PROGRAMS = new Set([TOKEN_PROGRAM, TOKEN_2022_PROGRAM]);
 const PUMP_PROGRAMS = new Set([PUMP_PROGRAM, PUMP_AMM_PROGRAM]);
@@ -302,10 +303,54 @@ export function encodeApproveZero(spender: string) {
   return "0x095ea7b3" + clean.padStart(64, "0") + "0".repeat(64);
 }
 
+export function encodeClearNftApproval(tokenId: string) {
+  if (!/^[0-9]+$/.test(tokenId)) throw new Error("NFT token id is invalid.");
+  const id = BigInt(tokenId);
+  if (id < 0n || id >= 2n ** 256n) throw new Error("NFT token id is invalid.");
+  return "0x095ea7b3" + "0".repeat(64) + id.toString(16).padStart(64, "0");
+}
+
 export function encodeSetApprovalForAllFalse(operator: string) {
   const clean = operator.toLowerCase().replace(/^0x/, "");
   if (!/^[0-9a-f]{40}$/.test(clean)) throw new Error("Operator address is invalid.");
   return "0xa22cb465" + clean.padStart(64, "0") + "0".repeat(64);
+}
+
+export function ethereumRevokeCall(item: {
+  kind: string;
+  account: string;
+  spender?: string;
+  tokenId?: string;
+}) {
+  if (item.tokenId)
+    return { to: item.account, data: encodeClearNftApproval(item.tokenId) };
+  if (item.kind === "operator")
+    return {
+      to: item.account,
+      data: encodeSetApprovalForAllFalse(item.spender || ""),
+    };
+  if (item.kind === "permit2")
+    return {
+      to: PERMIT2,
+      data: encodePermit2Zero(item.account, item.spender || ""),
+    };
+  return { to: item.account, data: encodeApproveZero(item.spender || "") };
+}
+
+export function readRevertReason(message = "", data = "") {
+  const fromMessage = message.match(/execution reverted:?\s*(.*)$/i)?.[1]?.trim();
+  if (fromMessage) return fromMessage.replace(/\.$/, "");
+  if (data.startsWith("0x08c379a0") && data.length >= 138) {
+    try {
+      const raw = Buffer.from(data.slice(2), "hex");
+      const length = Number(raw.readBigUInt64BE(4 + 32 + 24));
+      const text = raw.subarray(4 + 64, 4 + 64 + length).toString("utf8").trim();
+      if (text) return text;
+    } catch {
+      /* Fall through to the generic rejection. */
+    }
+  }
+  return "The contract rejected this revoke";
 }
 
 export function encodePermit2Zero(token: string, spender: string) {

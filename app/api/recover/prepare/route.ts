@@ -1,13 +1,8 @@
 import { NextResponse } from "next/server";
 import { detectChain, normalizeAddress } from "@/lib/address";
 import { recoverFor } from "@/lib/recover";
-import {
-  buildRecoverTransactions,
-  encodeApproveZero,
-  encodePermit2Zero,
-  encodeSetApprovalForAllFalse,
-} from "@/lib/recover-tx";
-import { PERMIT2 } from "@/lib/recover-eth-spenders";
+import { buildRecoverTransactions, ethereumRevokeCall } from "@/lib/recover-tx";
+import { simulateEthereumCall } from "@/lib/recover-eth";
 import { rpc } from "@/lib/rpc";
 import { admit } from "@/lib/limits";
 
@@ -45,19 +40,35 @@ export async function POST(request: Request) {
         { status: 409 },
       );
     if (chain === "ethereum") {
-      return NextResponse.json({
-        chain,
-        calls: items.map((item) => ({
-          id: item.id,
-          to: item.kind === "permit2" ? PERMIT2 : item.account,
-          data:
-            item.kind === "operator"
-              ? encodeSetApprovalForAllFalse(item.spender || "")
-              : item.kind === "permit2"
-                ? encodePermit2Zero(item.account, item.spender || "")
-                : encodeApproveZero(item.spender || ""),
-        })),
-      });
+      const calls = [];
+      const blocked = [];
+      for (const item of items) {
+        const call = ethereumRevokeCall(item);
+        const simulated = await simulateEthereumCall(
+          address.toLowerCase(),
+          call.to,
+          call.data,
+        );
+        if (!simulated.ok) {
+          blocked.push({
+            id: item.id,
+            reason: simulated.reason,
+          });
+          continue;
+        }
+        calls.push({ id: item.id, to: call.to, data: call.data });
+      }
+      if (!calls.length)
+        return NextResponse.json(
+          {
+            error:
+              blocked[0]?.reason
+                ? "Those revokes would fail on Ethereum: " + blocked[0].reason + "."
+                : "Those items are no longer available to recover.",
+          },
+          { status: 409 },
+        );
+      return NextResponse.json({ chain, calls, blocked });
     }
     if (chain !== "solana")
       return NextResponse.json(
