@@ -439,7 +439,7 @@ export function Atlas() {
           </div>
           <button className="nav-item" onClick={() => setHelp(true)}>
             <Info size={18} />
-            How mochioosi works <ArrowUpRight size={14} />
+            How it works <ArrowUpRight size={14} />
           </button>
           <div className="sidebar-footer">
             <span className="avatar">M</span>
