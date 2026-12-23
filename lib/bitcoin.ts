@@ -1,0 +1,231 @@
+import "server-only";
+import { CHAINS } from "./chains";
+import { safeFetch, rememberAllowedHost } from "./http";
+import { nativePrices } from "./prices";
+import { buildNetwork } from "./intelligence";
+import { cached, saveScan } from "./storage";
+import { withRpcBudget } from "./budget";
+import { ProviderError } from "./rpc";
+import type { Activity, Asset, HistoryPage, Scan, Transfer } from "./types";
+
+const PAGE_SIZE = 20;
+
+type BtcAddress = {
+  chain_stats: {
+    funded_txo_sum: number;
+    spent_txo_sum: number;
+    tx_count: number;
+  };
+  mempool_stats: {
+    funded_txo_sum: number;
+    spent_txo_sum: number;
+    tx_count: number;
+  };
+};
+
+type BtcTx = {
+  txid: string;
+  status: { confirmed: boolean; block_height?: number; block_time?: number };
+  vin: { prevout?: { scriptpubkey_address?: string; value?: number } | null }[];
+  vout: { scriptpubkey_address?: string; value: number }[];
+};
+
+function apiBase() {
+  const custom = process.env.BITCOIN_API_URL?.trim();
+  if (custom) {
+    rememberAllowedHost(custom);
+    return custom.replace(/\/$/, "");
+  }
+  return "https://blockstream.info/api";
+}
+
+async function btcGet<T>(path: string): Promise<T> {
+  const bases = [apiBase(), "https://mempool.space/api"];
+  let lastError: unknown;
+  for (const base of [...new Set(bases)]) {
+    try {
+      const response = await safeFetch(base + path, { timeout: 10_000 });
+      if (!response.ok) {
+        lastError = new ProviderError(
+          "The Bitcoin provider could not complete this request.",
+        );
+        continue;
+      }
+      return (await response.json()) as T;
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  throw lastError instanceof ProviderError
+    ? lastError
+    : new ProviderError("The Bitcoin provider is unavailable. Try again.");
+}
+
+function parseTx(tx: BtcTx, wallet: string): Activity {
+  const transfers: Transfer[] = [];
+  const inputAddresses = tx.vin
+    .map((input) => input.prevout?.scriptpubkey_address)
+    .filter((value): value is string => Boolean(value));
+  const walletSpent = inputAddresses.includes(wallet);
+  if (walletSpent) {
+    for (const output of tx.vout) {
+      if (!output.scriptpubkey_address || output.scriptpubkey_address === wallet)
+        continue;
+      const amount = output.value / 1e8;
+      if (amount > 0)
+        transfers.push({
+          source: wallet,
+          destination: output.scriptpubkey_address,
+          mint: "BTC",
+          amount,
+          symbol: "BTC",
+        });
+    }
+  } else {
+    const received = tx.vout
+      .filter((output) => output.scriptpubkey_address === wallet)
+      .reduce((sum, output) => sum + output.value, 0);
+    const source = inputAddresses.find((address) => address !== wallet);
+    if (source && received > 0)
+      transfers.push({
+        source,
+        destination: wallet,
+        mint: "BTC",
+        amount: received / 1e8,
+        symbol: "BTC",
+      });
+  }
+  return {
+    signature: tx.txid,
+    timestamp: tx.status.block_time ?? null,
+    slot: tx.status.block_height ?? 0,
+    status: "success",
+    kind: transfers.length ? "transfer" : "activity",
+    description: transfers.length
+      ? transfers.length +
+        (transfers.length === 1 ? " BTC transfer" : " BTC transfers")
+      : "Bitcoin transaction",
+    signers: [...new Set(inputAddresses)],
+    transfers,
+    programs: [],
+  };
+}
+
+export async function bitcoinHistory(
+  address: string,
+  before?: string,
+): Promise<HistoryPage> {
+  return cached("btc-history:" + address + ":" + (before ?? "latest"), 45, () =>
+    withRpcBudget(async () => {
+      const path = before
+        ? "/address/" + address + "/txs/chain/" + before
+        : "/address/" + address + "/txs";
+      const rows = await btcGet<BtcTx[]>(path);
+      const page = rows.slice(0, PAGE_SIZE);
+      return {
+        address,
+        chain: "bitcoin",
+        activities: page.map((tx) => parseTx(tx, address)),
+        nextCursor:
+          rows.length >= PAGE_SIZE ? page.at(-1)?.txid ?? null : null,
+        oldestReached: rows.length < PAGE_SIZE,
+        warnings: page.some((tx) => !tx.status.confirmed)
+          ? ["Unconfirmed mempool transactions are included and can still change."]
+          : [],
+      };
+    }),
+  );
+}
+
+export async function scanBitcoin(address: string): Promise<Scan> {
+  return cached("scan:bitcoin:" + address, 45, () =>
+    withRpcBudget(async () => {
+      const warnings: string[] = [];
+      const [info, history, quotes] = await Promise.all([
+        btcGet<BtcAddress>("/address/" + address),
+        bitcoinHistory(address),
+        nativePrices(),
+      ]);
+      const sats =
+        info.chain_stats.funded_txo_sum -
+        info.chain_stats.spent_txo_sum +
+        info.mempool_stats.funded_txo_sum -
+        info.mempool_stats.spent_txo_sum;
+      const balance = Math.max(0, sats) / 1e8;
+      const price = quotes.bitcoin;
+      const assets: Asset[] = [
+        {
+          mint: "BTC",
+          symbol: "BTC",
+          name: "Bitcoin",
+          balance,
+          rawBalance: String(Math.max(0, sats)),
+          decimals: 8,
+          price,
+          value: price === null ? null : balance * price,
+          kind: "native",
+        },
+      ];
+      if (price === null)
+        warnings.push(
+          "Bitcoin has no market quote. The displayed value totals quoted balances only.",
+        );
+      warnings.push(...history.warnings);
+      const classifications: Record<string, "wallet"> = {};
+      for (const activity of history.activities) {
+        for (const transfer of activity.transfers) {
+          classifications[transfer.source] = "wallet";
+          classifications[transfer.destination] = "wallet";
+        }
+      }
+      const network = buildNetwork(
+        address,
+        history.activities,
+        classifications,
+        false,
+        CHAINS.bitcoin.nativeMint,
+        CHAINS.bitcoin.dust,
+      );
+      if (network.dustExcluded)
+        warnings.push(
+          network.dustExcluded +
+            " native transfers below 546 satoshis excluded from discovery as possible dust.",
+        );
+      const scan: Scan = {
+        address,
+        chain: "bitcoin",
+        nativeSymbol: "BTC",
+        mode: "live",
+        scannedAt: new Date().toISOString(),
+        provider: process.env.BITCOIN_API_URL
+          ? "Dedicated Bitcoin API"
+          : "Blockstream / Bitcoin mainnet",
+        assets,
+        activities: history.activities,
+        nodes: network.nodes,
+        edges: network.edges,
+        nextCursor: history.nextCursor,
+        oldestReached: history.oldestReached,
+        warnings,
+        completeness: {
+          assets:
+            "Confirmed and mempool UTXO balance in BTC. Token overlays such as Ordinals and Runes are outside this scan.",
+          history:
+            "Up to 20 recent confirmed transactions per page, plus the current mempool page on the first request.",
+          network:
+            "Counterparties come from inputs and outputs in the inspected transactions. Change outputs back to the same wallet are omitted.",
+          classifications:
+            "Bitcoin addresses are treated as wallets. Exchange deposit clusters need independent labels.",
+        },
+      };
+      try {
+        await saveScan(scan);
+      } catch {
+        scan.warnings.push(
+          "The scan loaded, but its optional database snapshot could not be saved.",
+        );
+      }
+      return scan;
+    }),
+  );
+}
