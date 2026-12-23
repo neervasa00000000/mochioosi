@@ -8,9 +8,11 @@ import {
   ArrowUpRight,
   Bookmark,
   Check,
+  Compass,
   Copy,
   Download,
   ExternalLink,
+  HelpCircle,
   Info,
   Layers3,
   LoaderCircle,
@@ -19,6 +21,7 @@ import {
   RotateCcw,
   Search,
   ShieldCheck,
+  Trash2,
   Unlock,
   Wallet,
   X,
@@ -48,14 +51,13 @@ const Network = dynamic(
   },
 );
 
-type Tab = "network" | "assets" | "activity" | "recover";
+type Tab = "overview" | "network" | "assets" | "activity" | "recover";
 type Saved = { address: string; label: string };
-type DialogKind = "help" | "saved" | null;
 
 export function Atlas() {
   const [scan, setScan] = useState<Scan | null>(null);
   const [input, setInput] = useState("");
-  const [tab, setTab] = useState<Tab>("network");
+  const [tab, setTab] = useState<Tab>("overview");
   const [selected, setSelected] = useState("");
   const [showServices, setShowServices] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -63,12 +65,13 @@ export function Atlas() {
   const [paging, setPaging] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [dialogKind, setDialogKind] = useState<DialogKind>(null);
+  const [helpOpen, setHelpOpen] = useState(false);
   const [saved, setSaved] = useState<Saved[]>([]);
   const [copied, setCopied] = useState(false);
   const [activityFilter, setActivityFilter] = useState("all");
   const [expandedAddresses, setExpandedAddresses] = useState<string[]>([]);
   const [assetFilter, setAssetFilter] = useState("all");
+  const [assetQuery, setAssetQuery] = useState("");
 
   const controller = useRef<AbortController | null>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -124,12 +127,12 @@ export function Atlas() {
   useEffect(() => {
     const el = dialogRef.current;
     if (!el) return;
-    if (dialogKind) {
+    if (helpOpen) {
       if (!el.open) el.showModal();
     } else if (el.open) {
       el.close();
     }
-  }, [dialogKind]);
+  }, [helpOpen]);
 
   async function request<T>(path: string, signal?: AbortSignal): Promise<T> {
     const response = await fetch(path, { signal });
@@ -162,9 +165,9 @@ export function Atlas() {
       setExpandedAddresses([]);
       setActivityFilter("all");
       setAssetFilter("all");
-      setTab("network");
+      setAssetQuery("");
+      setTab("overview");
       setInput(address);
-      setDialogKind(null);
     } catch (cause) {
       if (!abort.signal.aborted) {
         setError(cause instanceof Error ? cause.message : "Scan failed.");
@@ -321,7 +324,7 @@ export function Atlas() {
     setExpandedAddresses([]);
     setInput("");
     setError("");
-    setTab("network");
+    setTab("overview");
   }
 
   function toggleSave() {
@@ -392,12 +395,27 @@ export function Atlas() {
     [scan, activityFilter],
   );
 
-  const filteredAssets = useMemo(
+  const filteredAssets = useMemo(() => {
+    const q = assetQuery.trim().toLowerCase();
+    return (scan?.assets ?? []).filter((item) => {
+      if (assetFilter !== "all" && item.kind !== assetFilter) return false;
+      if (!q) return true;
+      return (
+        item.symbol.toLowerCase().includes(q) ||
+        item.name.toLowerCase().includes(q) ||
+        item.mint.toLowerCase().includes(q)
+      );
+    });
+  }, [scan, assetFilter, assetQuery]);
+
+  const topCounterparties = useMemo(
     () =>
-      (scan?.assets ?? []).filter(
-        (item) => assetFilter === "all" || item.kind === assetFilter,
-      ),
-    [scan, assetFilter],
+      (scan?.nodes ?? [])
+        .filter((item) => item.role !== "origin" && item.role !== "service")
+        .slice()
+        .sort((a, b) => b.transactionCount - a.transactionCount)
+        .slice(0, 6),
+    [scan],
   );
 
   const selectedSignatures = new Set(
@@ -423,79 +441,59 @@ export function Atlas() {
     );
   };
 
+  const recoverLabel =
+    scan?.chain === "ethereum"
+      ? "Revoke"
+      : scan?.chain === "bitcoin"
+        ? "Recover"
+        : "Get SOL back";
+
   return (
-    <div className="atlas-app">
-      <main>
-        <header className="topbar">
-          <div className="topbar-inner">
-            <a
-              className="wordmark"
-              href="/"
-              aria-label="mochioosi home"
-              onClick={(event) => {
-                if (scan) {
-                  event.preventDefault();
-                  reset();
-                }
-              }}
-            >
-              <span className="logo-mark" aria-hidden="true">
-                <span className="logo-dot" />
-              </span>
-              <span>mochioosi</span>
-            </a>
-            <div className="topbar-actions">
-              <span className="chain-status">
-                {scan || detectedChain
-                  ? chainInfo.name
-                  : "SOL · BTC · ETH"}
-              </span>
-              <button
-                type="button"
-                className="topbar-btn"
-                onClick={() => setDialogKind("saved")}
-              >
-                <Bookmark size={14} />
-                <span>Saved</span>
-                {saved.length > 0 && (
-                  <span className="topbar-count">{saved.length}</span>
-                )}
-              </button>
-              <button
-                type="button"
-                className="topbar-btn"
-                onClick={() => setDialogKind("help")}
-              >
-                How it works
-              </button>
-            </div>
-          </div>
-        </header>
-
-        <div className="page-content">
-          {!scan && (
-            <section className="hero-header">
-              <span className="eyebrow">ON-CHAIN LEDGER &amp; CLEANUP</span>
-              <h1>Inspect any public wallet.</h1>
-              <p>
-                Read balances, trace transfer evidence, and reclaim locked SOL
-                or clear Ethereum approvals. No private keys ever leave your
-                wallet.
-              </p>
-            </section>
-          )}
-
-          <form
-            className={"search-form" + (scan ? " compact" : "")}
-            onSubmit={submit}
+    <div className="workbench-shell">
+      {/* Left Command Rail */}
+      <aside className="command-rail" aria-label="Wallet command rail">
+        <div className="rail-brand">
+          <a
+            className="wordmark"
+            href="/"
+            aria-label="mochioosi home"
+            onClick={(event) => {
+              if (scan) {
+                event.preventDefault();
+                reset();
+              }
+            }}
           >
-            <Search size={18} className="search-icon" />
-            <label className="sr-only" htmlFor="wallet-address">
-              Wallet address
-            </label>
+            <span className="logo-mark" aria-hidden="true">
+              <span className="logo-dot" />
+            </span>
+            <span>mochioosi</span>
+          </a>
+          <button
+            type="button"
+            className="rail-help-btn"
+            onClick={() => setHelpOpen(true)}
+            aria-label="How mochioosi works"
+            title="How mochioosi works"
+          >
+            <HelpCircle size={16} />
+          </button>
+        </div>
+
+        <form className="rail-search" onSubmit={submit}>
+          <div className="rail-search-head">
+            <label htmlFor="wallet-address">Address</label>
+            <span
+              className={"rail-chain-tag" + (detectedChain ? " active" : "")}
+            >
+              {searchChainLabel}
+            </span>
+          </div>
+          <div className="rail-input-wrap">
+            <Search size={15} className="rail-search-icon" />
             <input
               id="wallet-address"
-              placeholder="Paste a Solana, Bitcoin, or Ethereum address…"
+              placeholder="SOL, BTC, or ETH address…"
               value={input}
               onChange={(event) => setInput(event.target.value)}
               spellCheck={false}
@@ -505,290 +503,544 @@ export function Atlas() {
             {input && !busy && (
               <button
                 type="button"
-                className="clear-input"
+                className="rail-clear-btn"
                 aria-label="Clear address"
                 onClick={() => setInput("")}
               >
-                <X size={14} />
+                <X size={13} />
               </button>
             )}
-            <span
-              className={
-                "search-chain" + (detectedChain ? " detected" : "")
-              }
-            >
-              {searchChainLabel}
-            </span>
-            <button
-              type="submit"
-              className="primary-button"
-              disabled={busy || !input.trim()}
-            >
-              {loading ? (
-                <LoaderCircle className="spin" size={15} />
-              ) : (
-                <ArrowRight size={15} />
-              )}
-              <span>{loading ? "Scanning…" : "Scan"}</span>
-            </button>
-          </form>
+          </div>
+          <button
+            type="submit"
+            className="rail-scan-btn"
+            disabled={busy || !input.trim()}
+          >
+            {loading ? (
+              <LoaderCircle className="spin" size={14} />
+            ) : (
+              <ArrowRight size={14} />
+            )}
+            <span>{loading ? "Scanning…" : "Scan address"}</span>
+          </button>
+        </form>
 
-          {!scan && saved.length > 0 && !loading && (
-            <div className="saved-quick" aria-label="Saved addresses">
-              <span className="saved-quick-label">Saved:</span>
-              <div className="saved-quick-list">
-                {saved.slice(0, 6).map((item) => (
+        {scan && (
+          <nav className="rail-nav" aria-label="Workspace views">
+            <div className="rail-section-label">Workspace</div>
+            <div
+              role="tablist"
+              aria-orientation="vertical"
+              className="rail-tablist"
+              onKeyDown={(event) => {
+                if (
+                  !["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)
+                )
+                  return;
+                event.preventDefault();
+                const tabs: Tab[] = [
+                  "overview",
+                  "network",
+                  "assets",
+                  "activity",
+                  "recover",
+                ];
+                const current = tabs.indexOf(tab);
+                const index =
+                  event.key === "Home"
+                    ? 0
+                    : event.key === "End"
+                      ? tabs.length - 1
+                      : (current +
+                          (event.key === "ArrowDown" ? 1 : tabs.length - 1)) %
+                        tabs.length;
+                setTab(tabs[index]);
+                event.currentTarget
+                  .querySelectorAll<HTMLButtonElement>('[role="tab"]')
+                  [index]?.focus();
+              }}
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === "overview"}
+                tabIndex={tab === "overview" ? 0 : -1}
+                onClick={() => setTab("overview")}
+              >
+                <Compass size={15} />
+                <span>Overview</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === "network"}
+                tabIndex={tab === "network" ? 0 : -1}
+                onClick={() => setTab("network")}
+              >
+                <NetworkIcon size={15} />
+                <span>Connections</span>
+                <span className="rail-pill">{candidates}</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === "assets"}
+                tabIndex={tab === "assets" ? 0 : -1}
+                onClick={() => setTab("assets")}
+              >
+                <Layers3 size={15} />
+                <span>Assets</span>
+                <span className="rail-pill">{scan.assets.length}</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === "activity"}
+                tabIndex={tab === "activity" ? 0 : -1}
+                onClick={() => setTab("activity")}
+              >
+                <ActivityIcon size={15} />
+                <span>Activity</span>
+                <span className="rail-pill">{inspected}</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === "recover"}
+                tabIndex={tab === "recover" ? 0 : -1}
+                onClick={() => setTab("recover")}
+              >
+                <Unlock size={15} />
+                <span>{recoverLabel}</span>
+              </button>
+            </div>
+          </nav>
+        )}
+
+        <div className="rail-saved">
+          <div className="rail-section-label">
+            Saved wallets {saved.length ? `(${saved.length})` : ""}
+          </div>
+          {saved.length > 0 ? (
+            <ul className="rail-saved-list">
+              {saved.map((item) => (
+                <li
+                  key={item.address}
+                  className={
+                    scan?.address === item.address ? "active-saved" : ""
+                  }
+                >
                   <button
-                    key={item.address}
                     type="button"
-                    className="saved-chip"
+                    className="rail-saved-open"
                     disabled={busy}
                     onClick={() => void investigate(item.address)}
                   >
-                    <Wallet size={12} />
-                    <span>{item.label}</span>
+                    <Wallet size={13} />
+                    <span className="mono">{item.label}</span>
                   </button>
-                ))}
-              </div>
-            </div>
+                  <button
+                    type="button"
+                    className="rail-saved-del"
+                    onClick={() => removeSaved(item.address)}
+                    aria-label={"Remove " + item.label}
+                    title="Remove"
+                  >
+                    <Trash2 size={12} />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="rail-saved-empty">
+              Saved addresses appear here for 1-click re-scanning.
+            </p>
           )}
+        </div>
 
-          <div aria-live="polite">
-            {loading && (
-              <p className="loading-text">
-                <LoaderCircle className="spin" size={14} />
+        <div className="rail-footer">
+          <span>
+            <ShieldCheck size={13} />
+            Keys stay in wallet
+          </span>
+          <span className="rail-maker">by neervasa00000000</span>
+        </div>
+      </aside>
+
+      {/* Main Workspace Canvas */}
+      <main className="workspace-canvas">
+        <div aria-live="polite">
+          {loading && (
+            <div className="canvas-banner loading">
+              <LoaderCircle className="spin" size={15} />
+              <span>
                 Reading balances, transactions, and counterparties…
-              </p>
-            )}
-          </div>
-
-          {error && (
-            <div className="error-message" role="alert">
-              <Info size={16} />
-              <span>{error}</span>
-              <button
-                type="button"
-                onClick={() => setError("")}
-                aria-label="Dismiss error"
-              >
-                <X size={15} />
-              </button>
+              </span>
             </div>
           )}
+        </div>
 
-          {!scan && !loading && (
-            <section className="ledger-index" aria-label="What a scan returns">
-              <div className="ledger-row">
-                <span className="ledger-num">01</span>
-                <div className="ledger-title">
-                  <strong>Connections &amp; Evidence</strong>
+        {error && (
+          <div className="canvas-banner error" role="alert">
+            <Info size={16} />
+            <span>{error}</span>
+            <button
+              type="button"
+              onClick={() => setError("")}
+              aria-label="Dismiss error"
+            >
+              <X size={15} />
+            </button>
+          </div>
+        )}
+
+        {!scan && !loading && (
+          <div className="launchpad">
+            <header className="launchpad-head">
+              <span className="eyebrow">SOLANA · BITCOIN · ETHEREUM</span>
+              <h1>Forensic wallet reader &amp; cleanup workbench.</h1>
+              <p>
+                Paste any public address in the left rail to inspect its real
+                holdings, trace signature-backed counterparties, and reclaim
+                locked SOL or clear Ethereum approvals.
+              </p>
+            </header>
+
+            <section
+              className="pipeline-strip"
+              aria-label="How a scan works"
+            >
+              <div className="pipeline-step">
+                <span className="step-index">01</span>
+                <div>
+                  <strong>Read Public Ledger</strong>
+                  <p>
+                    Fetches native balances, tokens, NFTs, and recent
+                    transactions without ever asking for a private key.
+                  </p>
                 </div>
+              </div>
+              <div className="pipeline-step">
+                <span className="step-index">02</span>
+                <div>
+                  <strong>Verify Evidence</strong>
+                  <p>
+                    Maps direct transfers and co-signers with clickable
+                    signatures and 1-hop expansion.
+                  </p>
+                </div>
+              </div>
+              <div className="pipeline-step">
+                <span className="step-index">03</span>
+                <div>
+                  <strong>Recover or Revoke</strong>
+                  <p>
+                    Close empty SOL accounts, unwrap wSOL, claim Pump.fun
+                    cashback, or revoke live Ethereum approvals.
+                  </p>
+                </div>
+              </div>
+            </section>
+
+            <section className="chain-matrix" aria-label="Supported chains">
+              <div className="chain-cell">
+                <span className="chain-tag">SOL</span>
+                <strong>Solana</strong>
                 <p>
-                  Interactive transfer graph with exact transaction signatures,
-                  co-signer links, and 1-hop address expansion.
+                  Balances, SPL tokens, NFTs, connection graph, and SOL rent /
+                  wSOL / delegate / Pump.fun recovery.
                 </p>
               </div>
-              <div className="ledger-row">
-                <span className="ledger-num">02</span>
-                <div className="ledger-title">
-                  <strong>Balances &amp; Activity</strong>
-                </div>
+              <div className="chain-cell">
+                <span className="chain-tag">ETH</span>
+                <strong>Ethereum</strong>
                 <p>
-                  Priced and unpriced tokens, NFTs, and paginated transfer/swap
-                  history across Solana, Bitcoin, and Ethereum.
+                  ETH &amp; ERC-20 holdings, connection graph, and ERC-20 /
+                  NFT / Permit2 approval revocation.
                 </p>
               </div>
-              <div className="ledger-row">
-                <span className="ledger-num">03</span>
-                <div className="ledger-title">
-                  <strong>Recover &amp; Revoke</strong>
-                </div>
+              <div className="chain-cell">
+                <span className="chain-tag">BTC</span>
+                <strong>Bitcoin</strong>
                 <p>
-                  Reclaim locked SOL rent, unwrap wSOL, claim Pump.fun cashback,
-                  or revoke live Ethereum token, NFT, and Permit2 approvals.
+                  UTXO balance, recent transfer activity, and counterparty
+                  inspection.
                 </p>
               </div>
             </section>
-          )}
+          </div>
+        )}
 
-          {scan && (
-            <>
-              <div className="investigation-heading">
-                <div className="wallet-heading">
-                  <span className="chain-badge">{chainInfo.name}</span>
-                  <div>
-                    <div className="heading-address">
-                      <span className="mono">{short(scan.address, 6)}</span>
-                      <button
-                        type="button"
-                        className="icon-button"
-                        onClick={() => void copyAddress(scan.address)}
-                        aria-label="Copy starting address"
-                        title="Copy full address"
-                      >
-                        {copied ? <Check size={14} /> : <Copy size={14} />}
-                      </button>
-                    </div>
-                    <span className="scan-subtitle">
-                      Scanned{" "}
-                      {new Date(scan.scannedAt).toLocaleTimeString([], {
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      })}
+        {scan && (
+          <div className="workspace-inner">
+            {/* Sticky Wallet Identity Header */}
+            <header className="wallet-bar">
+              <div className="wallet-bar-left">
+                <span className="chain-badge">{chainInfo.name}</span>
+                <div className="wallet-bar-addr">
+                  <span className="mono">{short(scan.address, 8)}</span>
+                  <button
+                    type="button"
+                    className="icon-button"
+                    onClick={() => void copyAddress(scan.address)}
+                    aria-label="Copy starting address"
+                    title="Copy full address"
+                  >
+                    {copied ? <Check size={14} /> : <Copy size={14} />}
+                  </button>
+                </div>
+                <span className="wallet-bar-time">
+                  Scanned{" "}
+                  {new Date(scan.scannedAt).toLocaleTimeString([], {
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })}
+                </span>
+              </div>
+              <div className="wallet-bar-actions">
+                <button
+                  type="button"
+                  className={"secondary-button" + (isSaved ? " active" : "")}
+                  onClick={toggleSave}
+                >
+                  <Bookmark size={14} />
+                  <span>{isSaved ? "Saved" : "Save"}</span>
+                </button>
+                <button
+                  type="button"
+                  className="secondary-button"
+                  onClick={exportScan}
+                >
+                  <Download size={14} />
+                  <span>Export JSON</span>
+                </button>
+                <button
+                  type="button"
+                  className="secondary-button"
+                  onClick={reset}
+                  disabled={busy}
+                >
+                  <RotateCcw size={14} />
+                  <span>Reset</span>
+                </button>
+              </div>
+            </header>
+
+            {tab === "overview" && (
+              <div className="overview-view">
+                <section className="kpi-strip" aria-label="Scan summary">
+                  <div className="kpi-box">
+                    <span className="kpi-label">Priced balance</span>
+                    <strong className="mono">
+                      {pricedCount ? usd(quoted) : "Unpriced"}
+                    </strong>
+                    <span className="kpi-sub">
+                      {pricedCount} of {scan.assets.length} assets priced
                     </span>
                   </div>
-                </div>
-                <div className="heading-actions">
-                  <button
-                    type="button"
-                    aria-label={isSaved ? "Remove saved address" : "Save address"}
-                    className={"secondary-button" + (isSaved ? " active" : "")}
-                    onClick={toggleSave}
-                  >
-                    <Bookmark size={14} />
-                    <span>{isSaved ? "Saved" : "Save"}</span>
-                  </button>
-                  <button
-                    type="button"
-                    aria-label="Export scan as JSON"
-                    className="secondary-button"
-                    onClick={exportScan}
-                  >
-                    <Download size={14} />
-                    <span>Export</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="secondary-button"
-                    onClick={reset}
-                    disabled={busy}
-                  >
-                    <RotateCcw size={14} />
-                    <span>New scan</span>
-                  </button>
+                  <div className="kpi-box">
+                    <span className="kpi-label">Connections</span>
+                    <strong className="mono">{candidates}</strong>
+                    <span className="kpi-sub">
+                      {expandedAddresses.length
+                        ? `${expandedAddresses.length} expanded`
+                        : "1-hop observed"}
+                    </span>
+                  </div>
+                  <div className="kpi-box">
+                    <span className="kpi-label">Transactions</span>
+                    <strong className="mono">{inspected}</strong>
+                    <span className="kpi-sub">
+                      {scan.oldestReached
+                        ? "End of history"
+                        : "Older pages available"}
+                    </span>
+                  </div>
+                </section>
+
+                <div className="overview-grid">
+                  <div className="overview-main">
+                    {/* Top Holdings */}
+                    <section className="panel-card">
+                      <div className="panel-heading">
+                        <div>
+                          <h2>Top holdings</h2>
+                          <p>Highest-value and native assets in this scan.</p>
+                        </div>
+                        <button
+                          type="button"
+                          className="link-btn"
+                          onClick={() => setTab("assets")}
+                        >
+                          <span>All {scan.assets.length} assets</span>
+                          <ArrowRight size={13} />
+                        </button>
+                      </div>
+                      <div className="mini-list">
+                        {scan.assets.slice(0, 5).map((asset) => (
+                          <div key={asset.mint} className="mini-row">
+                            <div className="asset-name">
+                              <span className={"asset-avatar " + asset.kind}>
+                                {asset.symbol.slice(0, 1)}
+                              </span>
+                              <div>
+                                <strong>{asset.name}</strong>
+                                <span>{asset.symbol}</span>
+                              </div>
+                            </div>
+                            <div className="mini-row-right">
+                              <strong className="mono">
+                                {usd(asset.value)}
+                              </strong>
+                              <span className="mono">
+                                {quantity(asset.balance)} {asset.symbol}
+                              </span>
+                            </div>
+                          </div>
+                        ))}
+                        {scan.assets.length === 0 && (
+                          <p className="empty-message">No assets found.</p>
+                        )}
+                      </div>
+                    </section>
+
+                    {/* Recent Activity */}
+                    <section className="panel-card">
+                      <div className="panel-heading">
+                        <div>
+                          <h2>Recent activity</h2>
+                          <p>Latest transfers and swaps.</p>
+                        </div>
+                        <button
+                          type="button"
+                          className="link-btn"
+                          onClick={() => setTab("activity")}
+                        >
+                          <span>All {inspected} txs</span>
+                          <ArrowRight size={13} />
+                        </button>
+                      </div>
+                      <ActivityTable
+                        activities={scan.activities.slice(0, 5)}
+                        address={scan.address}
+                        example={false}
+                        chain={scan.chain}
+                      />
+                    </section>
+                  </div>
+
+                  <div className="overview-side">
+                    {/* Top Counterparties */}
+                    <section className="panel-card">
+                      <div className="panel-heading">
+                        <div>
+                          <h2>Top counterparties</h2>
+                          <p>Click any address to inspect evidence.</p>
+                        </div>
+                        <button
+                          type="button"
+                          className="link-btn"
+                          onClick={() => setTab("network")}
+                        >
+                          <span>Graph</span>
+                          <ArrowRight size={13} />
+                        </button>
+                      </div>
+                      <div className="mini-list">
+                        {topCounterparties.map((cp) => (
+                          <button
+                            key={cp.address}
+                            type="button"
+                            className="mini-row clickable"
+                            onClick={() => {
+                              setSelected(cp.address);
+                              setTab("network");
+                            }}
+                          >
+                            <div>
+                              <strong className="mono">
+                                {short(cp.address, 6)}
+                              </strong>
+                              <span>
+                                {cp.evidence[0]?.label ?? "Observed connection"}
+                              </span>
+                            </div>
+                            <div className="mini-row-right">
+                              <strong className="mono">
+                                {cp.transactionCount} txs
+                              </strong>
+                              <span>{relativeTime(cp.lastSeen)}</span>
+                            </div>
+                          </button>
+                        ))}
+                        {topCounterparties.length === 0 && (
+                          <p className="empty-message">
+                            No counterparties in this page.
+                          </p>
+                        )}
+                      </div>
+                    </section>
+
+                    {/* Action Callout for Solana / Ethereum */}
+                    {scan.chain !== "bitcoin" && (
+                      <section className="panel-card action-callout">
+                        <h2>
+                          {scan.chain === "ethereum"
+                            ? "Review live approvals"
+                            : "Reclaim locked SOL"}
+                        </h2>
+                        <p>
+                          {scan.chain === "ethereum"
+                            ? "Check ERC-20, NFT, and Permit2 allowances and revoke spenders from your connected wallet."
+                            : "Scan for empty token accounts, wrapped SOL, idle stake, and Pump.fun cashback."}
+                        </p>
+                        <button
+                          type="button"
+                          className="primary-button"
+                          onClick={() => setTab("recover")}
+                        >
+                          <Unlock size={14} />
+                          <span>Open {recoverLabel}</span>
+                        </button>
+                      </section>
+                    )}
+
+                    {/* Coverage */}
+                    <details className="coverage">
+                      <summary>
+                        <Info size={14} />
+                        <span>Scan coverage</span>
+                        {scan.warnings.length > 0 && (
+                          <span className="coverage-badge warn">
+                            {scan.warnings.length} notices
+                          </span>
+                        )}
+                      </summary>
+                      <div className="coverage-body">
+                        {Object.entries(scan.completeness).map(
+                          ([key, value]) => (
+                            <p key={key}>
+                              <strong>
+                                {key.charAt(0).toUpperCase() + key.slice(1)}.
+                              </strong>{" "}
+                              {value}
+                            </p>
+                          ),
+                        )}
+                        {scan.warnings.map((warning) => (
+                          <p className="warning" key={warning}>
+                            {warning}
+                          </p>
+                        ))}
+                      </div>
+                    </details>
+                  </div>
                 </div>
               </div>
+            )}
 
-              <section className="metrics" aria-label="Scan summary">
-                <div>
-                  <span className="metric-label">Priced balance</span>
-                  <strong className="mono">
-                    {pricedCount ? usd(quoted) : "Unpriced"}
-                  </strong>
-                  <span>
-                    {pricedCount} of {scan.assets.length} priced
-                  </span>
-                </div>
-                <div>
-                  <span className="metric-label">Connections</span>
-                  <strong className="mono">{candidates}</strong>
-                  <span>Wallets in this history</span>
-                </div>
-                <div>
-                  <span className="metric-label">Transactions</span>
-                  <strong className="mono">{inspected}</strong>
-                  <span>
-                    {scan.oldestReached
-                      ? "End of history"
-                      : "Older pages remain"}
-                  </span>
-                </div>
-                <div>
-                  <span className="metric-label">Trace depth</span>
-                  <strong>
-                    {expandedAddresses.length ? "Expanded" : "One hop"}
-                  </strong>
-                  <span>
-                    {expandedAddresses.length
-                      ? expandedAddresses.length + " addresses opened"
-                      : "Select a wallet to expand"}
-                  </span>
-                </div>
-              </section>
-
-              <div
-                className="view-tabs"
-                role="tablist"
-                aria-label="Investigation views"
-                onKeyDown={(event) => {
-                  if (
-                    !["ArrowLeft", "ArrowRight", "Home", "End"].includes(
-                      event.key,
-                    )
-                  )
-                    return;
-                  event.preventDefault();
-                  const tabs: Tab[] = [
-                    "network",
-                    "assets",
-                    "activity",
-                    "recover",
-                  ];
-                  const current = tabs.indexOf(tab);
-                  const index =
-                    event.key === "Home"
-                      ? 0
-                      : event.key === "End"
-                        ? 3
-                        : (current + (event.key === "ArrowRight" ? 1 : 3)) % 4;
-                  setTab(tabs[index]);
-                  event.currentTarget
-                    .querySelectorAll<HTMLButtonElement>('[role="tab"]')
-                    [index]?.focus();
-                }}
-              >
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={tab === "network"}
-                  tabIndex={tab === "network" ? 0 : -1}
-                  onClick={() => setTab("network")}
-                >
-                  <NetworkIcon size={15} />
-                  <span>Connections</span>
-                  <span className="tab-count">{candidates}</span>
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={tab === "assets"}
-                  tabIndex={tab === "assets" ? 0 : -1}
-                  onClick={() => setTab("assets")}
-                >
-                  <Layers3 size={15} />
-                  <span>Assets</span>
-                  <span className="tab-count">{scan.assets.length}</span>
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={tab === "activity"}
-                  tabIndex={tab === "activity" ? 0 : -1}
-                  onClick={() => setTab("activity")}
-                >
-                  <ActivityIcon size={15} />
-                  <span>Activity</span>
-                  <span className="tab-count">{inspected}</span>
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={tab === "recover"}
-                  tabIndex={tab === "recover" ? 0 : -1}
-                  onClick={() => setTab("recover")}
-                >
-                  <Unlock size={15} />
-                  <span>
-                    {scan.chain === "ethereum"
-                      ? "Revoke"
-                      : scan.chain === "bitcoin"
-                        ? "Recover"
-                        : "Get SOL back"}
-                  </span>
-                </button>
-              </div>
-
-              {tab === "network" && (
+            {tab === "network" && (
+              <div className="network-view">
                 <section
                   className="network-layout"
                   aria-label="Wallet network"
@@ -796,7 +1048,7 @@ export function Atlas() {
                   <div className="graph-panel">
                     <div className="panel-heading">
                       <div>
-                        <h2>Connections</h2>
+                        <h2>Connections graph</h2>
                         <p>
                           Select any node to inspect its signatures and net
                           flow.
@@ -989,170 +1241,25 @@ export function Atlas() {
                     </p>
                   </aside>
                 </section>
-              )}
 
-              {tab === "assets" && (
-                <section className="data-panel">
-                  <div className="panel-heading">
-                    <div>
-                      <h2>Assets</h2>
-                      <p>Current estimates. NFTs stay unpriced.</p>
-                    </div>
-                    <div
-                      className="filter-pills"
-                      role="group"
-                      aria-label="Filter assets"
-                    >
-                      {(
-                        [
-                          ["all", "All"],
-                          ["native", scan.nativeSymbol],
-                          ["token", "Tokens"],
-                          ["nft", "NFTs"],
-                        ] as const
-                      ).map(([value, label]) => (
-                        <button
-                          key={value}
-                          type="button"
-                          className={
-                            "filter-pill" +
-                            (assetFilter === value ? " active" : "")
-                          }
-                          aria-pressed={assetFilter === value}
-                          onClick={() => setAssetFilter(value)}
-                        >
-                          {label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                  <div
-                    className="table-scroll"
-                    tabIndex={0}
-                    role="region"
-                    aria-label="Wallet assets"
-                  >
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>Asset</th>
-                          <th>Balance</th>
-                          <th>Price</th>
-                          <th>Value</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {filteredAssets.map((asset) => (
-                          <tr key={asset.mint}>
-                            <td>
-                              <div className="asset-name">
-                                <span className={"asset-avatar " + asset.kind}>
-                                  {asset.symbol.slice(0, 1)}
-                                </span>
-                                <div>
-                                  <strong>{asset.name}</strong>
-                                  <span>
-                                    {asset.symbol}
-                                    {asset.kind === "native"
-                                      ? ""
-                                      : " · " + asset.kind.toUpperCase()}
-                                  </span>
-                                </div>
-                              </div>
-                            </td>
-                            <td className="mono">{quantity(asset.balance)}</td>
-                            <td className="mono">{usd(asset.price)}</td>
-                            <td className="value-cell mono">
-                              {usd(asset.value)}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                  {!filteredAssets.length && (
-                    <p className="empty-message">
-                      No assets of this type in this scan.
-                    </p>
-                  )}
-                </section>
-              )}
+                {selectedActivity.length > 0 && (
+                  <details className="coverage" open>
+                    <summary>
+                      <span>Transactions supporting this connection</span>
+                      <span className="coverage-badge mono">
+                        {selectedActivity.length}
+                      </span>
+                    </summary>
+                    <ActivityTable
+                      activities={selectedActivity}
+                      address={scan.address}
+                      example={false}
+                      chain={scan.chain}
+                    />
+                  </details>
+                )}
 
-              {tab === "recover" && (
-                <RecoverPanel
-                  scan={scan}
-                  onNotice={setNotice}
-                  onError={setError}
-                />
-              )}
-
-              {tab === "activity" && (
-                <section className="data-panel">
-                  <div className="panel-heading">
-                    <div>
-                      <h2>Activity</h2>
-                      <p>Transfers and swaps from the inspected pages.</p>
-                    </div>
-                    <div
-                      className="filter-pills"
-                      role="group"
-                      aria-label="Filter transactions"
-                    >
-                      {(
-                        [
-                          ["all", "All"],
-                          ["transfer", "Transfers"],
-                          ["swap", "Swaps"],
-                          ["failed", "Failed"],
-                          ["unavailable", "Unavailable"],
-                        ] as const
-                      ).map(([value, label]) => (
-                        <button
-                          key={value}
-                          type="button"
-                          className={
-                            "filter-pill" +
-                            (activityFilter === value ? " active" : "")
-                          }
-                          aria-pressed={activityFilter === value}
-                          onClick={() => setActivityFilter(value)}
-                        >
-                          {label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                  <ActivityTable
-                    activities={filteredActivities}
-                    address={scan.address}
-                    example={false}
-                    chain={scan.chain}
-                  />
-                  {!filteredActivities.length && (
-                    <p className="empty-message">
-                      No matching transactions in these pages.
-                    </p>
-                  )}
-                  {scan.nextCursor && (
-                    <div className="load-more">
-                      <button
-                        type="button"
-                        className="secondary-button"
-                        onClick={loadMore}
-                        disabled={busy}
-                      >
-                        {paging && (
-                          <LoaderCircle className="spin" size={14} />
-                        )}
-                        <span>Load older transactions</span>
-                      </button>
-                    </div>
-                  )}
-                </section>
-              )}
-
-              {tab === "network" && (
-                <section className="connections-table data-panel">
+                <section className="connections-table panel-card">
                   <div className="panel-heading">
                     <div>
                       <h2>Connected addresses</h2>
@@ -1232,69 +1339,184 @@ export function Atlas() {
                   {shownNodes.length <= 1 && (
                     <p className="empty-message">
                       No counterparties in these transactions. Load older pages
-                      to inspect an earlier period.
+                      in Activity to inspect an earlier period.
                     </p>
                   )}
                 </section>
-              )}
+              </div>
+            )}
 
-              {selectedActivity.length > 0 && tab === "network" && (
-                <details className="coverage">
-                  <summary>
-                    <span>Transactions supporting this connection</span>
-                    <span className="coverage-badge mono">
-                      {selectedActivity.length}
-                    </span>
-                  </summary>
-                  <ActivityTable
-                    activities={selectedActivity}
-                    address={scan.address}
-                    example={false}
-                    chain={scan.chain}
-                  />
-                </details>
-              )}
-
-              <details className="coverage">
-                <summary>
-                  <Info size={14} />
-                  <span>Scan coverage</span>
-                  {scan.warnings.length > 0 && (
-                    <span className="coverage-badge warn">
-                      {scan.warnings.length} notices
-                    </span>
-                  )}
-                </summary>
-                <div className="coverage-body">
-                  {Object.entries(scan.completeness).map(([key, value]) => (
-                    <p key={key}>
-                      <strong>
-                        {key.charAt(0).toUpperCase() + key.slice(1)}.
-                      </strong>{" "}
-                      {value}
-                    </p>
-                  ))}
-                  {scan.warnings.map((warning) => (
-                    <p className="warning" key={warning}>
-                      {warning}
-                    </p>
-                  ))}
+            {tab === "assets" && (
+              <section className="panel-card">
+                <div className="panel-heading">
+                  <div>
+                    <h2>Assets</h2>
+                    <p>Current estimates. NFTs stay unpriced.</p>
+                  </div>
+                  <div className="assets-controls">
+                    <div className="inline-search">
+                      <Search size={13} />
+                      <input
+                        type="search"
+                        placeholder="Filter symbol or mint…"
+                        value={assetQuery}
+                        onChange={(e) => setAssetQuery(e.target.value)}
+                        aria-label="Filter assets by name or symbol"
+                      />
+                    </div>
+                    <div
+                      className="filter-pills"
+                      role="group"
+                      aria-label="Filter assets"
+                    >
+                      {(
+                        [
+                          ["all", "All"],
+                          ["native", scan.nativeSymbol],
+                          ["token", "Tokens"],
+                          ["nft", "NFTs"],
+                        ] as const
+                      ).map(([value, label]) => (
+                        <button
+                          key={value}
+                          type="button"
+                          className={
+                            "filter-pill" +
+                            (assetFilter === value ? " active" : "")
+                          }
+                          aria-pressed={assetFilter === value}
+                          onClick={() => setAssetFilter(value)}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 </div>
-              </details>
-            </>
-          )}
+                <div
+                  className="table-scroll"
+                  tabIndex={0}
+                  role="region"
+                  aria-label="Wallet assets"
+                >
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Asset</th>
+                        <th>Balance</th>
+                        <th>Price</th>
+                        <th>Value</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredAssets.map((asset) => (
+                        <tr key={asset.mint}>
+                          <td>
+                            <div className="asset-name">
+                              <span className={"asset-avatar " + asset.kind}>
+                                {asset.symbol.slice(0, 1)}
+                              </span>
+                              <div>
+                                <strong>{asset.name}</strong>
+                                <span>
+                                  {asset.symbol}
+                                  {asset.kind === "native"
+                                    ? ""
+                                    : " · " + asset.kind.toUpperCase()}
+                                </span>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="mono">{quantity(asset.balance)}</td>
+                          <td className="mono">{usd(asset.price)}</td>
+                          <td className="value-cell mono">
+                            {usd(asset.value)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                {!filteredAssets.length && (
+                  <p className="empty-message">
+                    No matching assets in this scan.
+                  </p>
+                )}
+              </section>
+            )}
 
-          <footer className="page-footer">
-            <span>
-              <ShieldCheck size={13} />
-              Keys stay in the wallet
-            </span>
-            <span>
-              mochioosi{scan ? ` · ${chainInfo.name}` : ""} · by
-              neervasa00000000
-            </span>
-          </footer>
-        </div>
+            {tab === "activity" && (
+              <section className="panel-card">
+                <div className="panel-heading">
+                  <div>
+                    <h2>Activity</h2>
+                    <p>Transfers and swaps from the inspected pages.</p>
+                  </div>
+                  <div
+                    className="filter-pills"
+                    role="group"
+                    aria-label="Filter transactions"
+                  >
+                    {(
+                      [
+                        ["all", "All"],
+                        ["transfer", "Transfers"],
+                        ["swap", "Swaps"],
+                        ["failed", "Failed"],
+                        ["unavailable", "Unavailable"],
+                      ] as const
+                    ).map(([value, label]) => (
+                      <button
+                        key={value}
+                        type="button"
+                        className={
+                          "filter-pill" +
+                          (activityFilter === value ? " active" : "")
+                        }
+                        aria-pressed={activityFilter === value}
+                        onClick={() => setActivityFilter(value)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <ActivityTable
+                  activities={filteredActivities}
+                  address={scan.address}
+                  example={false}
+                  chain={scan.chain}
+                />
+                {!filteredActivities.length && (
+                  <p className="empty-message">
+                    No matching transactions in these pages.
+                  </p>
+                )}
+                {scan.nextCursor && (
+                  <div className="load-more">
+                    <button
+                      type="button"
+                      className="secondary-button"
+                      onClick={loadMore}
+                      disabled={busy}
+                    >
+                      {paging && <LoaderCircle className="spin" size={14} />}
+                      <span>Load older transactions</span>
+                    </button>
+                  </div>
+                )}
+              </section>
+            )}
+
+            {tab === "recover" && (
+              <RecoverPanel
+                scan={scan}
+                onNotice={setNotice}
+                onError={setError}
+              />
+            )}
+          </div>
+        )}
       </main>
 
       {notice && (
@@ -1308,13 +1530,13 @@ export function Atlas() {
         ref={dialogRef}
         className="native-dialog"
         aria-labelledby="dialog-title"
-        onClose={() => setDialogKind(null)}
+        onClose={() => setHelpOpen(false)}
         onPointerDown={(event) => {
           pressedOutsideRef.current = isOutsideDialog(event);
         }}
         onPointerUp={(event) => {
           if (pressedOutsideRef.current && isOutsideDialog(event)) {
-            setDialogKind(null);
+            setHelpOpen(false);
           }
           pressedOutsideRef.current = false;
         }}
@@ -1324,71 +1546,30 @@ export function Atlas() {
             type="button"
             className="modal-close icon-button"
             aria-label="Close dialog"
-            onClick={() => setDialogKind(null)}
+            onClick={() => setHelpOpen(false)}
           >
             <X size={18} />
           </button>
-          <h1 id="dialog-title">
-            {dialogKind === "help" ? "How mochioosi works" : "Saved addresses"}
-          </h1>
-          {dialogKind === "help" ? (
-            <>
-              <p>
-                Paste a public Solana, Bitcoin, or Ethereum address. mochioosi
-                reads current balances and a page of recent transactions, then
-                maps direct transfers and shared signers.
-              </p>
-              <ol>
-                <li>Select a connection to inspect its signatures.</li>
-                <li>Expand an address to trace the next hop.</li>
-                <li>Use Activity to load older transactions.</li>
-                <li>
-                  On Solana, Get SOL back closes empty accounts, claims rewards,
-                  and revokes delegates. On Ethereum, Revoke clears token, NFT,
-                  and Permit2 approvals. The matching wallet signs every action.
-                </li>
-              </ol>
-              <p>
-                Tiny transfers are treated as possible dust. A connection is a
-                lead, not proof of ownership.
-              </p>
-            </>
-          ) : (
-            <>
-              <p>
-                Saved locally in this browser. Selecting one runs a fresh scan.
-              </p>
-              {saved.length ? (
-                <ul className="saved-list">
-                  {saved.map((item) => (
-                    <li key={item.address}>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => void investigate(item.address)}
-                      >
-                        <Wallet size={15} />
-                        <span className="mono">{item.label}</span>
-                        <ArrowRight size={14} />
-                      </button>
-                      <button
-                        type="button"
-                        className="icon-button"
-                        onClick={() => removeSaved(item.address)}
-                        aria-label={"Remove " + item.label}
-                      >
-                        <X size={15} />
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="empty-message">
-                  No saved addresses yet. Scan an address, then click Save.
-                </p>
-              )}
-            </>
-          )}
+          <h1 id="dialog-title">How mochioosi works</h1>
+          <p>
+            Paste a public Solana, Bitcoin, or Ethereum address in the left
+            rail. mochioosi reads current balances and recent transactions, then
+            maps direct transfers and shared signers.
+          </p>
+          <ol>
+            <li>Use Overview for holdings, activity, and top counterparties.</li>
+            <li>Open Connections to inspect signatures and expand 1 hop.</li>
+            <li>Use Activity to load older transaction pages.</li>
+            <li>
+              On Solana, Get SOL back closes empty accounts, claims rewards,
+              and revokes delegates. On Ethereum, Revoke clears token, NFT, and
+              Permit2 approvals. The matching wallet signs every action.
+            </li>
+          </ol>
+          <p>
+            Tiny transfers are treated as possible dust. A connection is a lead,
+            not proof of ownership.
+          </p>
           <form method="dialog">
             <button type="submit" className="primary-button modal-done">
               Close
