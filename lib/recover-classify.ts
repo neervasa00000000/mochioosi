@@ -177,7 +177,7 @@ export function classifyTokenAccount(
         ? nft
           ? "Burning this NFT destroys it, then the empty account can close and return its rent."
           : "Burning destroys this token balance, then the empty account can close and return its rent."
-        : "This account has a different close authority, so Atlas will not burn it.",
+        : "This account has a different close authority, so mochioosi will not burn it.",
     });
   }
   return items;

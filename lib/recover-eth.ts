@@ -69,7 +69,7 @@ async function ethRpc(method: string, params: unknown[]) {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "User-Agent": "WalletAtlas/0.1",
+          "User-Agent": "mochioosi/0.1",
         },
         body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
         timeout: 12_000,
@@ -235,7 +235,7 @@ async function etherscanLogs(
       if (!Array.isArray(payload.result)) {
         if (page === 1)
           warnings.push(
-            "Etherscan approval history was unavailable, so Atlas used on-chain checks instead.",
+            "Etherscan approval history was unavailable, so mochioosi used on-chain checks instead.",
           );
         break;
       }

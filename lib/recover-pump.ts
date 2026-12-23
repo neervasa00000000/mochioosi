@@ -62,7 +62,7 @@ function itemFromPump(
         ? venue +
           " cashback can be claimed now. Token incentives still on the account keep it open."
         : venue +
-          " still has unclaimed rewards Atlas cannot collect in this pass, so the account stays open.",
+          " still has unclaimed rewards mochioosi cannot collect in this pass, so the account stays open.",
   };
 }
 

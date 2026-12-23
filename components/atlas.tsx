@@ -90,7 +90,9 @@ export function Atlas() {
   useEffect(() => {
     try {
       const stored: unknown = JSON.parse(
-        localStorage.getItem("wallet-atlas:saved") ?? "[]",
+        localStorage.getItem("mochioosi:saved") ??
+          localStorage.getItem("wallet-atlas:saved") ??
+          "[]",
       );
       if (Array.isArray(stored))
         setSaved(
@@ -334,7 +336,7 @@ export function Atlas() {
           { address: scan.address, label: short(scan.address, 6) },
         ].slice(-20);
     try {
-      localStorage.setItem("wallet-atlas:saved", JSON.stringify(next));
+      localStorage.setItem("mochioosi:saved", JSON.stringify(next));
       setSaved(next);
       setNotice("Address saved in this browser.");
     } catch {
@@ -344,7 +346,7 @@ export function Atlas() {
   function removeSaved(address: string) {
     const next = saved.filter((item) => item.address !== address);
     try {
-      localStorage.setItem("wallet-atlas:saved", JSON.stringify(next));
+      localStorage.setItem("mochioosi:saved", JSON.stringify(next));
       setSaved(next);
     } catch {
       setNotice("This browser could not update saved addresses.");
@@ -367,7 +369,7 @@ export function Atlas() {
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
     anchor.href = url;
-    anchor.download = "wallet-atlas-" + scan.address.slice(0, 8) + ".json";
+    anchor.download = "mochioosi-" + scan.address.slice(0, 8) + ".json";
     anchor.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
@@ -399,13 +401,11 @@ export function Atlas() {
   return (
     <div className="atlas-app">
       <aside className="sidebar">
-        <a className="wordmark" href="/" aria-label="Wallet Atlas home">
+        <a className="wordmark" href="/" aria-label="mochioosi home">
           <span className="logo-mark">
             <NetworkIcon size={23} />
           </span>
-          <span>
-            Wallet<span className="wordmark-light">Atlas</span>
-          </span>
+          <span>mochioosi</span>
         </a>
         <div className="workspace-label">YOUR WORKSPACE</div>
         <nav aria-label="Workspace">
@@ -439,12 +439,12 @@ export function Atlas() {
           </div>
           <button className="nav-item" onClick={() => setHelp(true)}>
             <Info size={18} />
-            How Atlas works <ArrowUpRight size={14} />
+            How mochioosi works <ArrowUpRight size={14} />
           </button>
           <div className="sidebar-footer">
-            <span className="avatar">WA</span>
+            <span className="avatar">M</span>
             <div>
-              Local workspace<span>BTC · ETH · SOL</span>
+              mochioosi<span>BTC · ETH · SOL</span>
             </div>
           </div>
         </div>
@@ -1106,7 +1106,7 @@ export function Atlas() {
               <RotateCcw size={12} />
               Start over
             </button>
-            <span>Wallet Atlas · {chainInfo.name}</span>
+            <span>mochioosi · {chainInfo.name}</span>
           </footer>
           </>
           )}
@@ -1116,7 +1116,7 @@ export function Atlas() {
                 <ShieldCheck size={13} />
                 Evidence you can inspect. Ownership you verify.
               </span>
-              <span>Wallet Atlas</span>
+              <span>mochioosi</span>
             </footer>
           )}
         </div>
@@ -1164,7 +1164,7 @@ export function Atlas() {
               <>
                 <p>
                   Start with a public Solana, Bitcoin, or Ethereum address.
-                  Atlas reads current balances and a page of recent
+                  mochioosi reads current balances and a page of recent
                   transactions, then maps direct transfers and shared signers.
                 </p>
                 <ol>
