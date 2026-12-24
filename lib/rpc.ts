@@ -1,5 +1,5 @@
 import "server-only";
-import { budgetAborted, providerSignal, withRpcBudget } from "./budget";
+import { budgetAborted, providerSignal, waitForRetry, withRpcBudget } from "./budget";
 import { rememberAllowedHost, safeFetch } from "./http";
 
 export { providerSignal, withRpcBudget };
@@ -44,7 +44,10 @@ async function acquire() {
   }
   active++;
   const delay = Math.max(0, nextStart - Date.now());
-  if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
+  if (budgetAborted() || (delay && !(await waitForRetry(delay)))) {
+    releaseSlot();
+    throw new ProviderError("The Solana provider timed out. Please retry.");
+  }
   nextStart = Date.now() + minGap();
 }
 
@@ -54,8 +57,9 @@ function releaseSlot() {
 }
 
 function pause(ms: number) {
-  nextStart = Math.max(nextStart, Date.now() + ms);
-  return new Promise((resolve) => setTimeout(resolve, ms));
+  if (budgetAborted()) return;
+  nextStart = Math.max(nextStart, Date.now() + Math.min(ms, 4000));
+  return waitForRetry(ms);
 }
 
 export async function rpc<T>(method: string, params: unknown[]): Promise<T> {

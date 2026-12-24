@@ -180,6 +180,12 @@ footer {
   margin-right: auto;
   gap: 10px;
 }
+.mochi-mark {
+  width: 42px;
+  aspect-ratio: 1;
+  background: url("/mochi.svg") center / contain no-repeat;
+  flex-shrink: 0;
+}
 .saved-trigger span {
   margin-left: -5px;
 }
@@ -445,8 +451,8 @@ footer span:last-child {
     font-size: 21px;
     gap: 6px;
   }
-  .wordmark svg {
-    width: 30px;
+  .mochi-mark {
+    width: 34px;
   }
   .mast .saved-trigger {
     padding: 0 10px;
@@ -460,7 +466,8 @@ footer span:last-child {
     width: 21px;
     height: 21px;
   }
-  .mast button span,
+  .saved-trigger span,
+  .help-trigger span,
   .paste span {
     display: none;
   }

@@ -16,6 +16,7 @@ const mono = IBM_Plex_Mono({
 
 export const metadata: Metadata = {
   title: "mochioosi",
+  icons: { icon: { url: "/mochi.svg", type: "image/svg+xml" } },
   description:
     "Explore Solana, Bitcoin and Ethereum wallet assets, trace transfers and inspect connected addresses with transparent on-chain evidence.",
 };

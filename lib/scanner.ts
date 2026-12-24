@@ -1,4 +1,5 @@
 import "server-only";
+import { waitForRetry } from "./budget";
 import {
   rpc,
   providerName,
@@ -127,7 +128,7 @@ async function assetsFor(address: string, warnings: string[]) {
   ]);
   if (!process.env.HELIUS_API_KEY) {
     warnings.push(
-      "Set HELIUS_API_KEY for NFT names, images and compressed NFT coverage.",
+      "This provider does not include NFT names, images or compressed NFTs.",
     );
   }
   const solPrice = quotes.solana;
@@ -297,8 +298,7 @@ async function solanaHistory(
           async (row) => {
             try {
               let raw = await loadTransaction(row.signature);
-              if (!raw?.meta) {
-                await new Promise((resolve) => setTimeout(resolve, 400));
+              if (!raw?.meta && (await waitForRetry(400))) {
                 raw = await loadTransaction(row.signature);
               }
               const activity = parseTransaction(row.signature, raw, address);
@@ -308,9 +308,9 @@ async function solanaHistory(
                 timestamp: activity.timestamp ?? row.blockTime,
                 slot: activity.slot || row.slot,
               };
-            } catch {
+            } catch (error) {
               try {
-                await new Promise((resolve) => setTimeout(resolve, 900));
+                if (!(await waitForRetry(900))) throw error;
                 const raw = await loadTransaction(row.signature);
                 const activity = parseTransaction(row.signature, raw, address);
                 if (activity.status === "unavailable") unavailable++;

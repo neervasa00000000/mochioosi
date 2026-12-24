@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { addressError, detectChain, normalizeAddress } from "@/lib/address";
 import { scanWallet } from "@/lib/scanner";
-import { ProviderError } from "@/lib/rpc";
+import { ProviderError, withRpcBudget } from "@/lib/rpc";
 import { admit } from "@/lib/limits";
 
 export const runtime = "nodejs";
@@ -22,7 +22,12 @@ export async function GET(request: Request) {
       { status: 429, headers: { "Retry-After": "10" } },
     );
   try {
-    return NextResponse.json(await scanWallet(address), {
+    // Leave time for partial history, snapshot storage and serialization before the host deadline.
+    const scan =
+      chain === "solana"
+        ? await withRpcBudget(() => scanWallet(address), 38_000)
+        : await scanWallet(address);
+    return NextResponse.json(scan, {
       headers: { "Cache-Control": "no-store" },
     });
   } catch (error) {

@@ -141,9 +141,14 @@ export function Atlas() {
 
   async function request<T>(path: string, signal?: AbortSignal): Promise<T> {
     const response = await fetch(path, { signal });
+    if (response.status === 504 || response.status === 408) {
+      throw new Error(
+        "The network took too long to respond. Please try again.",
+      );
+    }
     const payload = await response.json().catch(() => {
       throw new Error(
-        "The scanner returned an unreadable response. Please retry.",
+        "The scanner is temporarily unavailable. Please try again.",
       );
     });
     if (!response.ok) {
@@ -697,6 +702,13 @@ export function Atlas() {
               </div>
             </header>
 
+            {scan.activities.some((item) => item.status === "unavailable") && (
+              <p role="status" className="canvas-banner loading">
+                <Info size={16} />
+                Some transaction details are unavailable. The connection graph
+                may be incomplete.
+              </p>
+            )}
             <nav className="views" aria-label="Wallet views">
               {tabs.map(([id, label, Icon]) => (
                 <button

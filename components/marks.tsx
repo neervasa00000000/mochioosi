@@ -1,17 +1,7 @@
 import type { ChainId } from "@/lib/chains";
 
 export function Brand() {
-  return (
-    <svg
-      width="38"
-      height="34"
-      viewBox="0 0 38 34"
-      fill="#f35423"
-      aria-hidden="true"
-    >
-      <path d="M1 18a18 18 0 0 1 36 0H1ZM1 20h36l-1.5 4h-33ZM4 26h30l-4 3H8ZM11 31h16q-8 5-16 0" />
-    </svg>
-  );
+  return <span className="mochi-mark" aria-hidden="true" />;
 }
 
 export function Coin({ chain }: { chain: ChainId }) {
