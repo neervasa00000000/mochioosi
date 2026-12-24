@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1440" height="320" viewBox="0 0 1440 320" preserveAspectRatio="none">
+ <defs>
+  <path id="far" d="M-80 64Q45 39 147 113T362 155C465 130 553 222 652 209S868 123 943 140C1040 164 1068 97 1140 116S1324 41 1510 84V650H-80Z"/>
+  <path id="mid" d="M-80 131C56 175 86 46 224 121S401 247 540 218Q665 180 783 214C885 242 948 129 1040 156S1187 192 1298 99Q1389 25 1510 46V650H-80Z"/>
+  <path id="near" d="M-80 70C42 42 89 182 209 179C358 176 364 279 556 256S710 197 856 236S1114 148 1225 162S1385 100 1510 127V650H-80Z"/>
+  <path id="front" d="M-80 129C88 140 106 226 230 218S388 300 521 285S708 254 834 273S994 245 1128 251C1260 257 1354 176 1510 188V650H-80Z"/>
+  <g id="f"><use xlink:href="#far"/><use xlink:href="#far" y="5"/><use xlink:href="#far" y="10"/><use xlink:href="#far" y="15"/></g>
+  <g id="m"><use xlink:href="#mid"/><use xlink:href="#mid" y="5"/><use xlink:href="#mid" y="10"/><use xlink:href="#mid" y="15"/></g>
+  <g id="n"><use xlink:href="#near"/><use xlink:href="#near" y="5"/><use xlink:href="#near" y="10"/><use xlink:href="#near" y="15"/></g>
+  <g id="p"><use xlink:href="#front"/><use xlink:href="#front" y="4"/><use xlink:href="#front" y="8"/><use xlink:href="#front" y="12"/></g>
+ </defs>
+ <g fill="#faf9f6" stroke-width=".9">
+ <g stroke="#d2cfc6"><use xlink:href="#f"/><use xlink:href="#f" x="-5" y="21"/><use xlink:href="#f" x="-10" y="42"/><use xlink:href="#f" x="-15" y="63"/><use xlink:href="#f" x="-20" y="84"/></g>
+ <g stroke="#aea99f"><use xlink:href="#m"/><use xlink:href="#m" x="6" y="21"/><use xlink:href="#m" x="12" y="42"/><use xlink:href="#m" x="18" y="63"/><use xlink:href="#m" x="24" y="84"/><use xlink:href="#m" x="30" y="105"/><use xlink:href="#m" x="36" y="126"/></g>
+ <g stroke="#88857d"><use xlink:href="#n"/><use xlink:href="#n" x="-6" y="21"/><use xlink:href="#n" x="-12" y="42"/><use xlink:href="#n" x="-18" y="63"/><use xlink:href="#n" x="-24" y="84"/><use xlink:href="#n" x="-30" y="105"/></g>
+ <g stroke="#514f49"><use xlink:href="#p"/><use xlink:href="#p" x="4" y="16"/><use xlink:href="#p" x="8" y="32"/><use xlink:href="#p" x="12" y="48"/><use xlink:href="#p" x="16" y="64"/><use xlink:href="#p" x="20" y="80"/><use xlink:href="#p" x="24" y="96"/><use xlink:href="#p" x="28" y="112"/><use xlink:href="#p" x="32" y="128"/><use xlink:href="#p" x="36" y="144"/><use xlink:href="#p" x="40" y="160"/><use xlink:href="#p" x="44" y="176"/><use xlink:href="#p" x="48" y="192"/></g>
+ </g>
+</svg>

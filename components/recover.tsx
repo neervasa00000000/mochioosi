@@ -70,16 +70,20 @@ async function readJson<T>(url: string, init?: RequestInit) {
 
 export function RecoverPanel({
   scan,
+  acting,
+  setActing,
   onNotice,
   onError,
 }: {
   scan: Scan;
+  acting: boolean;
+  setActing: (value: boolean) => void;
   onNotice: (value: string) => void;
   onError: (value: string) => void;
 }) {
   const [report, setReport] = useState<Report | null>(null);
   const [loading, setLoading] = useState(false);
-  const [acting, setActing] = useState(false);
+  const [blocked, setBlocked] = useState<{ id: string; reason: string }[]>([]);
   const [phase, setPhase] = useState<Phase>("idle");
   const [wallet, setWallet] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
@@ -214,6 +218,14 @@ export function RecoverPanel({
     }
   }
 
+  function toggleSelection(ids: string[], checked: boolean) {
+    setBurnAck(false);
+    setLookalikeAck(false);
+    setSelected(current => checked
+      ? [...new Set([...current, ...ids])]
+      : current.filter(id => !ids.includes(id)));
+  }
+
   async function run(ids: string[]) {
     if (!matching) {
       onError("Connect the same wallet as the scanned address before signing.");
@@ -238,6 +250,7 @@ export function RecoverPanel({
       onError("Confirm the lookalike token contracts before revoking them.");
       return;
     }
+    setBlocked([]);
     setActing(true);
     setPhase("preparing");
     onError("");
@@ -257,6 +270,7 @@ export function RecoverPanel({
         await ensureEthereumMainnet(window.ethereum);
         setWalletChain(ETHEREUM_CHAIN_ID);
         if (prepared.blocked?.length) {
+          setBlocked(prepared.blocked);
           onNotice(
             prepared.blocked.length +
               " selected revoke" +
@@ -289,6 +303,7 @@ export function RecoverPanel({
         const provider = solanaProvider();
         if (!provider) throw new Error("Connect a Solana wallet first.");
         for (const encoded of prepared.transactions ?? []) {
+          setPhase("signing");
           const transaction = Transaction.from(Buffer.from(encoded, "base64"));
           const signed = await provider.signTransaction(transaction);
           setPhase("sending");
@@ -353,7 +368,7 @@ export function RecoverPanel({
                 ? "Find approvals"
                 : "Find recoverable items"}
           </button>
-          <button className="primary-button" onClick={connect} disabled={acting}>
+          <button className="primary-button" onClick={connect} disabled={acting || loading}>
             <Wallet size={14} />
             {wallet ? short(wallet, 4) : "Connect wallet"}
           </button>
@@ -444,7 +459,7 @@ export function RecoverPanel({
             <button
               className="primary-button"
               disabled={
-                acting ||
+                loading || acting ||
                 !matching ||
                 !selected.length ||
                 (burning && !burnAck) ||
@@ -456,6 +471,11 @@ export function RecoverPanel({
               {scan.chain === "solana" ? "Sign in wallet" : "Revoke selected"}
             </button>
           </div>
+          {blocked.map(({id, reason}) => (
+            <p className="recover-warning" key={id}>
+              Revoke skipped for {items.find(item => item.id === id)?.account ?? id}. {reason}
+            </p>
+          ))}
           {report.warnings.map((warning) => (
             <p className="recover-warning" key={warning}>
               {warning}
@@ -479,14 +499,8 @@ export function RecoverPanel({
                         <input
                           type="checkbox"
                           checked={groupSelected.length === groupIds.length}
-                          disabled={acting}
-                          onChange={(event) =>
-                            setSelected((current) =>
-                              event.target.checked
-                                ? [...new Set([...current, ...groupIds])]
-                                : current.filter((id) => !groupIds.includes(id)),
-                            )
-                          }
+                          disabled={acting || loading}
+                          onChange={(event) => toggleSelection(groupIds, event.target.checked)}
                         />
                         Select all
                       </label>
@@ -499,15 +513,9 @@ export function RecoverPanel({
                           <input
                             type="checkbox"
                             checked={selected.includes(item.id)}
-                            disabled={!item.actionable || acting}
-                            onChange={(event) =>
-                              setSelected((current) =>
-                                event.target.checked
-                                  ? [...current, item.id]
-                                  : current.filter((id) => id !== item.id),
-                              )
-                            }
-                          />
+                            disabled={!item.actionable || acting || loading}
+                            onChange={(event) => toggleSelection([item.id], event.target.checked)}
+                        />
                           <span>
                           {!item.actionable && scan.chain === "ethereum"
                             ? "Cannot revoke"
@@ -535,6 +543,7 @@ export function RecoverPanel({
             <label className="recover-burn-ack">
               <input
                 type="checkbox"
+                disabled={acting || loading}
                 checked={burnAck}
                 onChange={(event) => setBurnAck(event.target.checked)}
               />
@@ -545,6 +554,7 @@ export function RecoverPanel({
             <label className="recover-burn-ack">
               <input
                 type="checkbox"
+                disabled={acting || loading}
                 checked={lookalikeAck}
                 onChange={(event) => setLookalikeAck(event.target.checked)}
               />

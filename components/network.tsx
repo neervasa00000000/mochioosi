@@ -89,7 +89,6 @@ export function Network({
       layout: { name: "preset", fit: true, padding: 70 },
       minZoom: 0.35,
       maxZoom: 2.5,
-      wheelSensitivity: 0.2,
       style: [
         {
           selector: "node",

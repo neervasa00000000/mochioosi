@@ -23,19 +23,17 @@ import {
   ShieldCheck,
   Trash2,
   Unlock,
-  Wallet,
+  Clipboard,
   X,
 } from "lucide-react";
 import dynamic from "next/dynamic";
 import { buildNetwork, sharedFunderEvidence } from "@/lib/intelligence";
 import { addressError, detectChain, validAddress } from "@/lib/address";
-import {
-  CHAINS,
-  explorerAddressUrl,
-  explorerTxUrl,
-} from "@/lib/chains";
+import { CHAINS, explorerAddressUrl, explorerTxUrl } from "@/lib/chains";
 import { quantity, relativeTime, short, usd } from "@/lib/format";
 import type { Activity, HistoryPage, Scan } from "@/lib/types";
+import { Brand, Coin } from "./marks";
+import { exampleScan } from "@/lib/example";
 import { RecoverPanel } from "./recover";
 
 const Network = dynamic(
@@ -65,7 +63,8 @@ export function Atlas() {
   const [paging, setPaging] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [helpOpen, setHelpOpen] = useState(false);
+  const [dialog, setDialog] = useState<"help" | "saved" | null>(null);
+  const addressField = useRef<HTMLInputElement>(null);
   const [saved, setSaved] = useState<Saved[]>([]);
   const [copied, setCopied] = useState(false);
   const [activityFilter, setActivityFilter] = useState("all");
@@ -77,7 +76,13 @@ export function Atlas() {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const pressedOutsideRef = useRef(false);
 
-  const busy = loading || expanding || paging;
+  const [acting, setActing] = useState(false);
+  const busy = loading || expanding || paging || acting;
+  function changeView(view: Tab) {
+    setTab(view);
+    setError("");
+    window.scrollTo(0, 0);
+  }
   const node =
     scan?.nodes.find((item) => item.address === selected) ?? scan?.nodes[0];
   const quoted =
@@ -127,24 +132,44 @@ export function Atlas() {
   useEffect(() => {
     const el = dialogRef.current;
     if (!el) return;
-    if (helpOpen) {
+    if (dialog) {
       if (!el.open) el.showModal();
     } else if (el.open) {
       el.close();
     }
-  }, [helpOpen]);
+  }, [dialog]);
 
   async function request<T>(path: string, signal?: AbortSignal): Promise<T> {
     const response = await fetch(path, { signal });
-    const payload = await response.json();
+    const payload = await response.json().catch(() => {
+      throw new Error(
+        "The scanner returned an unreadable response. Please retry.",
+      );
+    });
     if (!response.ok) {
       throw new Error(payload.error || "The request could not be completed.");
     }
     return payload;
   }
 
+  function openScan(result: Scan) {
+    setScan(result);
+    setSelected(result.address);
+    setExpandedAddresses([]);
+    setActivityFilter("all");
+    setAssetFilter("all");
+    setAssetQuery("");
+    setTab("overview");
+    setInput("");
+    setShowServices(false);
+    setError("");
+    setCopied(false);
+    window.scrollTo(0, 0);
+  }
   async function investigate(address: string) {
+    if (busy) return;
     address = address.trim();
+    setInput(address);
     if (!validAddress(address)) {
       setError(addressError());
       return;
@@ -160,14 +185,7 @@ export function Atlas() {
         abort.signal,
       );
       if (abort.signal.aborted) return;
-      setScan(result);
-      setSelected(address);
-      setExpandedAddresses([]);
-      setActivityFilter("all");
-      setAssetFilter("all");
-      setAssetQuery("");
-      setTab("overview");
-      setInput(address);
+      openScan(result);
     } catch (cause) {
       if (!abort.signal.aborted) {
         setError(cause instanceof Error ? cause.message : "Scan failed.");
@@ -318,7 +336,10 @@ export function Atlas() {
   }
 
   function reset() {
-    if (busy) return;
+    if (expanding || paging) return;
+    controller.current?.abort();
+    setLoading(false);
+    window.scrollTo(0, 0);
     setScan(null);
     setSelected("");
     setExpandedAddresses([]);
@@ -364,7 +385,8 @@ export function Atlas() {
   async function copyAddress(address: string) {
     try {
       await navigator.clipboard.writeText(address);
-      setCopied(true);
+      setCopied(address === scan?.address);
+      setNotice("Address copied.");
       setTimeout(() => setCopied(false), 1800);
     } catch {
       setNotice("Copy the full address from the evidence panel.");
@@ -427,9 +449,24 @@ export function Atlas() {
 
   const detectedChain = detectChain(input);
   const chainInfo = CHAINS[scan?.chain ?? detectedChain ?? "solana"];
-  const searchChainLabel = detectedChain
-    ? CHAINS[detectedChain].name
-    : "Auto";
+  const example = scan?.mode === "example";
+  const canRecover = scan?.mode === "live" && scan.chain !== "bitcoin";
+  async function paste() {
+    addressField.current?.focus();
+    try {
+      const value = (await navigator.clipboard.readText()).trim();
+      if (!validAddress(value)) {
+        setError("Your clipboard doesn’t contain a supported public address.");
+        return;
+      }
+      setError("");
+      setInput(value);
+    } catch {
+      setError(
+        "Clipboard access is unavailable. Paste directly into the address field.",
+      );
+    }
+  }
 
   const isOutsideDialog = (event: React.PointerEvent<HTMLDialogElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -442,244 +479,148 @@ export function Atlas() {
   };
 
   const recoverLabel =
-    scan?.chain === "ethereum"
-      ? "Revoke"
-      : scan?.chain === "bitcoin"
-        ? "Recover"
-        : "Get SOL back";
+    scan?.chain === "ethereum" ? "Revoke approvals" : "Get SOL back";
+  const tabs: [Tab, string, typeof Compass][] = [
+    ["overview", "Overview", Compass],
+    ["assets", "Assets", Layers3],
+    ["activity", "Activity", ActivityIcon],
+    ["network", "Connections", NetworkIcon],
+  ];
+  if (canRecover) tabs.push(["recover", recoverLabel, Unlock]);
 
   return (
-    <div className="workbench-shell">
-      {/* Left Command Rail */}
-      <aside className="command-rail" aria-label="Wallet command rail">
-        <div className="rail-brand">
-          <a
-            className="wordmark"
-            href="/"
-            aria-label="mochioosi home"
-            onClick={(event) => {
-              if (scan) {
-                event.preventDefault();
-                reset();
-              }
-            }}
-          >
-            <span className="logo-mark" aria-hidden="true">
-              <span className="logo-dot" />
-            </span>
-            <span>mochioosi</span>
-          </a>
-          <button
-            type="button"
-            className="rail-help-btn"
-            onClick={() => setHelpOpen(true)}
-            aria-label="How mochioosi works"
-            title="How mochioosi works"
-          >
-            <HelpCircle size={16} />
-          </button>
-        </div>
-
-        <form className="rail-search" onSubmit={submit}>
-          <div className="rail-search-head">
-            <label htmlFor="wallet-address">Address</label>
-            <span
-              className={"rail-chain-tag" + (detectedChain ? " active" : "")}
-            >
-              {searchChainLabel}
-            </span>
-          </div>
-          <div className="rail-input-wrap">
-            <Search size={15} className="rail-search-icon" />
-            <input
-              id="wallet-address"
-              placeholder="SOL, BTC, or ETH address…"
-              value={input}
-              onChange={(event) => setInput(event.target.value)}
-              spellCheck={false}
-              autoComplete="off"
-              disabled={busy}
-            />
-            {input && !busy && (
-              <button
-                type="button"
-                className="rail-clear-btn"
-                aria-label="Clear address"
-                onClick={() => setInput("")}
-              >
-                <X size={13} />
+    <div className={scan ? "results" : "home"}>
+      <header className="mast">
+        <button
+          className="wordmark"
+          onClick={reset}
+          disabled={paging || expanding || acting}
+          aria-label="mochioosi home"
+        >
+          <Brand />
+          mochioosi
+        </button>
+        <button
+          aria-label={
+            saved.length
+              ? "Saved wallets (" + saved.length + ")"
+              : "Saved wallets"
+          }
+          className="saved-trigger"
+          onClick={() => setDialog("saved")}
+          disabled={busy}
+        >
+          <Bookmark size={17} />
+          Saved<span> wallets</span>
+          {saved.length > 0 && " (" + saved.length + ")"}
+        </button>
+        <button
+          className="help-trigger"
+          onClick={() => setDialog("help")}
+          aria-label="How it works"
+        >
+          <HelpCircle size={17} />
+          <span>How it works</span>
+        </button>
+      </header>
+      <main className="workspace-canvas">
+        {!scan && (
+          <section className="intro">
+            <h1>
+              Wallet explorer<span>.</span>
+            </h1>
+            <p>
+              Check balances, trace transactions, and explore wallet
+              connections.
+            </p>
+            <form onSubmit={submit} className="lookup">
+              {detectedChain ? (
+                <Coin chain={detectedChain} />
+              ) : (
+                <Search size={22} />
+              )}
+              <input
+                ref={addressField}
+                id="wallet-address"
+                aria-label="Public wallet address"
+                placeholder="Enter a public wallet address"
+                value={input}
+                onChange={(e) => {
+                  setInput(e.target.value);
+                  setError("");
+                }}
+                spellCheck={false}
+                autoCapitalize="none"
+                autoComplete="off"
+                disabled={busy}
+              />
+              {loading ? (
+                <button type="button" onClick={reset} className="paste">
+                  Cancel
+                </button>
+              ) : input ? (
+                <button
+                  type="button"
+                  aria-label="Clear address"
+                  className="paste"
+                  onClick={() => {
+                    setInput("");
+                    setError("");
+                    addressField.current?.focus();
+                  }}
+                >
+                  <X size={18} />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="paste"
+                  aria-label="Paste address"
+                  onClick={paste}
+                >
+                  <Clipboard size={15} />
+                  <span>Paste</span>
+                </button>
+              )}
+              <button type="submit" disabled={busy} className="scan-btn">
+                {loading ? (
+                  <>
+                    <LoaderCircle className="spin" size={18} />
+                    Scanning…
+                  </>
+                ) : (
+                  <>
+                    Scan wallet <ArrowRight size={19} />
+                  </>
+                )}
               </button>
-            )}
-          </div>
-          <button
-            type="submit"
-            className="rail-scan-btn"
-            disabled={busy || !input.trim()}
-          >
-            {loading ? (
-              <LoaderCircle className="spin" size={14} />
-            ) : (
-              <ArrowRight size={14} />
-            )}
-            <span>{loading ? "Scanning…" : "Scan address"}</span>
-          </button>
-        </form>
-
-        {scan && (
-          <nav className="rail-nav" aria-label="Workspace views">
-            <div className="rail-section-label">Workspace</div>
-            <div
-              role="tablist"
-              aria-orientation="vertical"
-              className="rail-tablist"
-              onKeyDown={(event) => {
-                if (
-                  !["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)
-                )
-                  return;
-                event.preventDefault();
-                const tabs: Tab[] = [
-                  "overview",
-                  "network",
-                  "assets",
-                  "activity",
-                  "recover",
-                ];
-                const current = tabs.indexOf(tab);
-                const index =
-                  event.key === "Home"
-                    ? 0
-                    : event.key === "End"
-                      ? tabs.length - 1
-                      : (current +
-                          (event.key === "ArrowDown" ? 1 : tabs.length - 1)) %
-                        tabs.length;
-                setTab(tabs[index]);
-                event.currentTarget
-                  .querySelectorAll<HTMLButtonElement>('[role="tab"]')
-                  [index]?.focus();
-              }}
-            >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={tab === "overview"}
-                tabIndex={tab === "overview" ? 0 : -1}
-                onClick={() => setTab("overview")}
-              >
-                <Compass size={15} />
-                <span>Overview</span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={tab === "network"}
-                tabIndex={tab === "network" ? 0 : -1}
-                onClick={() => setTab("network")}
-              >
-                <NetworkIcon size={15} />
-                <span>Connections</span>
-                <span className="rail-pill">{candidates}</span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={tab === "assets"}
-                tabIndex={tab === "assets" ? 0 : -1}
-                onClick={() => setTab("assets")}
-              >
-                <Layers3 size={15} />
-                <span>Assets</span>
-                <span className="rail-pill">{scan.assets.length}</span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={tab === "activity"}
-                tabIndex={tab === "activity" ? 0 : -1}
-                onClick={() => setTab("activity")}
-              >
-                <ActivityIcon size={15} />
-                <span>Activity</span>
-                <span className="rail-pill">{inspected}</span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={tab === "recover"}
-                tabIndex={tab === "recover" ? 0 : -1}
-                onClick={() => setTab("recover")}
-              >
-                <Unlock size={15} />
-                <span>{recoverLabel}</span>
-              </button>
-            </div>
-          </nav>
-        )}
-
-        <div className="rail-saved">
-          <div className="rail-section-label">
-            Saved wallets {saved.length ? `(${saved.length})` : ""}
-          </div>
-          {saved.length > 0 ? (
-            <ul className="rail-saved-list">
-              {saved.map((item) => (
-                <li
-                  key={item.address}
+            </form>
+            <div className="chains" aria-label="Supported networks">
+              {Object.values(CHAINS).map((chain) => (
+                <span
+                  key={chain.id}
                   className={
-                    scan?.address === item.address ? "active-saved" : ""
+                    detectedChain && detectedChain !== chain.id ? "dim" : ""
                   }
                 >
-                  <button
-                    type="button"
-                    className="rail-saved-open"
-                    disabled={busy}
-                    onClick={() => void investigate(item.address)}
-                  >
-                    <Wallet size={13} />
-                    <span className="mono">{item.label}</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="rail-saved-del"
-                    onClick={() => removeSaved(item.address)}
-                    aria-label={"Remove " + item.label}
-                    title="Remove"
-                  >
-                    <Trash2 size={12} />
-                  </button>
-                </li>
+                  <Coin chain={chain.id} />
+                  {chain.name}
+                </span>
               ))}
-            </ul>
-          ) : (
-            <p className="rail-saved-empty">
-              Saved addresses appear here for 1-click re-scanning.
-            </p>
-          )}
-        </div>
-
-        <div className="rail-footer">
-          <span>
-            <ShieldCheck size={13} />
-            Keys stay in wallet
-          </span>
-          <span className="rail-maker">by neervasa00000000</span>
-        </div>
-      </aside>
-
-      {/* Main Workspace Canvas */}
-      <main className="workspace-canvas">
-        <div aria-live="polite">
-          {loading && (
-            <div className="canvas-banner loading">
-              <LoaderCircle className="spin" size={15} />
-              <span>
-                Reading balances, transactions, and counterparties…
-              </span>
             </div>
-          )}
-        </div>
-
+            {!loading && !error && (
+              <button
+                className="example"
+                onClick={() => openScan(exampleScan())}
+              >
+                View example wallet <ArrowUpRight size={15} />
+              </button>
+            )}
+            {loading && (
+              <p role="status">Reading balances and recent activity…</p>
+            )}
+          </section>
+        )}
         {error && (
           <div className="canvas-banner error" role="alert">
             <Info size={16} />
@@ -694,89 +635,16 @@ export function Atlas() {
           </div>
         )}
 
-        {!scan && !loading && (
-          <div className="launchpad">
-            <header className="launchpad-head">
-              <span className="eyebrow">SOLANA · BITCOIN · ETHEREUM</span>
-              <h1>Forensic wallet reader &amp; cleanup workbench.</h1>
-              <p>
-                Paste any public address in the left rail to inspect its real
-                holdings, trace signature-backed counterparties, and reclaim
-                locked SOL or clear Ethereum approvals.
-              </p>
-            </header>
-
-            <section
-              className="pipeline-strip"
-              aria-label="How a scan works"
-            >
-              <div className="pipeline-step">
-                <span className="step-index">01</span>
-                <div>
-                  <strong>Read Public Ledger</strong>
-                  <p>
-                    Fetches native balances, tokens, NFTs, and recent
-                    transactions without ever asking for a private key.
-                  </p>
-                </div>
-              </div>
-              <div className="pipeline-step">
-                <span className="step-index">02</span>
-                <div>
-                  <strong>Verify Evidence</strong>
-                  <p>
-                    Maps direct transfers and co-signers with clickable
-                    signatures and 1-hop expansion.
-                  </p>
-                </div>
-              </div>
-              <div className="pipeline-step">
-                <span className="step-index">03</span>
-                <div>
-                  <strong>Recover or Revoke</strong>
-                  <p>
-                    Close empty SOL accounts, unwrap wSOL, claim Pump.fun
-                    cashback, or revoke live Ethereum approvals.
-                  </p>
-                </div>
-              </div>
-            </section>
-
-            <section className="chain-matrix" aria-label="Supported chains">
-              <div className="chain-cell">
-                <span className="chain-tag">SOL</span>
-                <strong>Solana</strong>
-                <p>
-                  Balances, SPL tokens, NFTs, connection graph, and SOL rent /
-                  wSOL / delegate / Pump.fun recovery.
-                </p>
-              </div>
-              <div className="chain-cell">
-                <span className="chain-tag">ETH</span>
-                <strong>Ethereum</strong>
-                <p>
-                  ETH &amp; ERC-20 holdings, connection graph, and ERC-20 /
-                  NFT / Permit2 approval revocation.
-                </p>
-              </div>
-              <div className="chain-cell">
-                <span className="chain-tag">BTC</span>
-                <strong>Bitcoin</strong>
-                <p>
-                  UTXO balance, recent transfer activity, and counterparty
-                  inspection.
-                </p>
-              </div>
-            </section>
-          </div>
-        )}
-
         {scan && (
           <div className="workspace-inner">
             {/* Sticky Wallet Identity Header */}
             <header className="wallet-bar">
               <div className="wallet-bar-left">
-                <span className="chain-badge">{chainInfo.name}</span>
+                <span className="chain-badge">
+                  <Coin chain={scan.chain} />
+                  {example ? "Example · " : ""}
+                  {chainInfo.name}
+                </span>
                 <div className="wallet-bar-addr">
                   <span className="mono">{short(scan.address, 8)}</span>
                   <button
@@ -790,22 +658,25 @@ export function Atlas() {
                   </button>
                 </div>
                 <span className="wallet-bar-time">
-                  Scanned{" "}
-                  {new Date(scan.scannedAt).toLocaleTimeString([], {
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })}
+                  {example ? "Illustrative data" : "Scanned "}
+                  {!example &&
+                    new Date(scan.scannedAt).toLocaleTimeString([], {
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    })}
                 </span>
               </div>
               <div className="wallet-bar-actions">
-                <button
-                  type="button"
-                  className={"secondary-button" + (isSaved ? " active" : "")}
-                  onClick={toggleSave}
-                >
-                  <Bookmark size={14} />
-                  <span>{isSaved ? "Saved" : "Save"}</span>
-                </button>
+                {!example && (
+                  <button
+                    type="button"
+                    className={"secondary-button" + (isSaved ? " active" : "")}
+                    onClick={toggleSave}
+                  >
+                    <Bookmark size={14} />
+                    <span>{isSaved ? "Saved" : "Save"}</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   className="secondary-button"
@@ -821,11 +692,24 @@ export function Atlas() {
                   disabled={busy}
                 >
                   <RotateCcw size={14} />
-                  <span>Reset</span>
+                  <span>New scan</span>
                 </button>
               </div>
             </header>
 
+            <nav className="views" aria-label="Wallet views">
+              {tabs.map(([id, label, Icon]) => (
+                <button
+                  key={id}
+                  aria-current={id === tab ? "page" : undefined}
+                  disabled={acting}
+                  onClick={() => changeView(id)}
+                >
+                  <Icon size={16} />
+                  {label}
+                </button>
+              ))}
+            </nav>
             {tab === "overview" && (
               <div className="overview-view">
                 <section className="kpi-strip" aria-label="Scan summary">
@@ -844,16 +728,18 @@ export function Atlas() {
                     <span className="kpi-sub">
                       {expandedAddresses.length
                         ? `${expandedAddresses.length} expanded`
-                        : "1-hop observed"}
+                        : "Direct connections"}
                     </span>
                   </div>
                   <div className="kpi-box">
                     <span className="kpi-label">Transactions</span>
                     <strong className="mono">{inspected}</strong>
                     <span className="kpi-sub">
-                      {scan.oldestReached
-                        ? "End of history"
-                        : "Older pages available"}
+                      {scan.nextCursor
+                        ? "Older pages available"
+                        : scan.oldestReached
+                          ? "End of history"
+                          : "Recent activity only"}
                     </span>
                   </div>
                 </section>
@@ -870,9 +756,9 @@ export function Atlas() {
                         <button
                           type="button"
                           className="link-btn"
-                          onClick={() => setTab("assets")}
+                          onClick={() => changeView("assets")}
                         >
-                          <span>All {scan.assets.length} assets</span>
+                          <span>View assets</span>
                           <ArrowRight size={13} />
                         </button>
                       </div>
@@ -881,7 +767,11 @@ export function Atlas() {
                           <div key={asset.mint} className="mini-row">
                             <div className="asset-name">
                               <span className={"asset-avatar " + asset.kind}>
-                                {asset.symbol.slice(0, 1)}
+                                {asset.kind === "native" ? (
+                                  <Coin chain={scan.chain} />
+                                ) : (
+                                  asset.symbol.slice(0, 1)
+                                )}
                               </span>
                               <div>
                                 <strong>{asset.name}</strong>
@@ -914,16 +804,16 @@ export function Atlas() {
                         <button
                           type="button"
                           className="link-btn"
-                          onClick={() => setTab("activity")}
+                          onClick={() => changeView("activity")}
                         >
-                          <span>All {inspected} txs</span>
+                          <span>View activity</span>
                           <ArrowRight size={13} />
                         </button>
                       </div>
                       <ActivityTable
                         activities={scan.activities.slice(0, 5)}
                         address={scan.address}
-                        example={false}
+                        example={example}
                         chain={scan.chain}
                       />
                     </section>
@@ -940,7 +830,7 @@ export function Atlas() {
                         <button
                           type="button"
                           className="link-btn"
-                          onClick={() => setTab("network")}
+                          onClick={() => changeView("network")}
                         >
                           <span>Graph</span>
                           <ArrowRight size={13} />
@@ -955,6 +845,7 @@ export function Atlas() {
                             onClick={() => {
                               setSelected(cp.address);
                               setTab("network");
+                              window.scrollTo(0, 0);
                             }}
                           >
                             <div>
@@ -967,7 +858,8 @@ export function Atlas() {
                             </div>
                             <div className="mini-row-right">
                               <strong className="mono">
-                                {cp.transactionCount} txs
+                                {cp.transactionCount}{" "}
+                                {cp.transactionCount === 1 ? "tx" : "txs"}
                               </strong>
                               <span>{relativeTime(cp.lastSeen)}</span>
                             </div>
@@ -982,7 +874,7 @@ export function Atlas() {
                     </section>
 
                     {/* Action Callout for Solana / Ethereum */}
-                    {scan.chain !== "bitcoin" && (
+                    {canRecover && (
                       <section className="panel-card action-callout">
                         <h2>
                           {scan.chain === "ethereum"
@@ -997,7 +889,7 @@ export function Atlas() {
                         <button
                           type="button"
                           className="primary-button"
-                          onClick={() => setTab("recover")}
+                          onClick={() => changeView("recover")}
                         >
                           <Unlock size={14} />
                           <span>Open {recoverLabel}</span>
@@ -1041,10 +933,7 @@ export function Atlas() {
 
             {tab === "network" && (
               <div className="network-view">
-                <section
-                  className="network-layout"
-                  aria-label="Wallet network"
-                >
+                <section className="network-layout" aria-label="Wallet network">
                   <div className="graph-panel">
                     <div className="panel-heading">
                       <div>
@@ -1058,9 +947,14 @@ export function Atlas() {
                         <input
                           type="checkbox"
                           checked={showServices}
-                          onChange={(event) =>
-                            setShowServices(event.target.checked)
-                          }
+                          onChange={(event) => {
+                            setShowServices(event.target.checked);
+                            if (
+                              !event.target.checked &&
+                              node?.role === "service"
+                            )
+                              setSelected(scan.address);
+                          }}
                         />
                         <span>Show service accounts</span>
                       </label>
@@ -1093,6 +987,7 @@ export function Atlas() {
 
                   <aside
                     className="evidence-panel"
+                    tabIndex={-1}
                     aria-label="Selected address evidence"
                   >
                     <div className="evidence-header">
@@ -1138,9 +1033,15 @@ export function Atlas() {
                               <strong>{item.label}</strong>
                               <p>{item.detail}</p>
                               <div className="evidence-links">
-                                {item.signatures
-                                  .slice(0, 3)
-                                  .map((signature) => (
+                                {item.signatures.slice(0, 3).map((signature) =>
+                                  example ? (
+                                    <span key={signature}>
+                                      {signature.replace(
+                                        "example-transaction-",
+                                        "Example #",
+                                      )}
+                                    </span>
+                                  ) : (
                                     <a
                                       key={signature}
                                       href={explorerTxUrl(
@@ -1153,7 +1054,8 @@ export function Atlas() {
                                       {short(signature)}
                                       <ExternalLink size={10} />
                                     </a>
-                                  ))}
+                                  ),
+                                )}
                               </div>
                             </div>
                           </div>
@@ -1191,7 +1093,8 @@ export function Atlas() {
                       </div>
                     )}
 
-                    {node &&
+                    {!example &&
+                      node &&
                       node.role !== "origin" &&
                       node.role !== "service" && (
                         <button
@@ -1253,7 +1156,7 @@ export function Atlas() {
                     <ActivityTable
                       activities={selectedActivity}
                       address={scan.address}
-                      example={false}
+                      example={example}
                       chain={scan.chain}
                     />
                   </details>
@@ -1263,7 +1166,7 @@ export function Atlas() {
                   <div className="panel-heading">
                     <div>
                       <h2>Connected addresses</h2>
-                      <p>Select a row to inspect the evidence.</p>
+                      <p>Select an address to inspect the evidence.</p>
                     </div>
                     <span className="subtle-counter mono">
                       {shownNodes.length - 1} shown
@@ -1300,11 +1203,16 @@ export function Atlas() {
                                 <button
                                   type="button"
                                   className="table-address"
-                                  onClick={() => setSelected(item.address)}
+                                  onClick={() => {
+                                    setSelected(item.address);
+                                    document
+                                      .querySelector<HTMLElement>(
+                                        ".evidence-panel",
+                                      )
+                                      ?.focus();
+                                  }}
                                 >
-                                  <span
-                                    className={"table-node " + item.role}
-                                  />
+                                  <span className={"table-node " + item.role} />
                                   <span>{short(item.address, 5)}</span>
                                   <ArrowUpRight size={12} />
                                 </button>
@@ -1394,7 +1302,7 @@ export function Atlas() {
                   </div>
                 </div>
                 <div
-                  className="table-scroll"
+                  className="table-scroll compact-assets"
                   tabIndex={0}
                   role="region"
                   aria-label="Wallet assets"
@@ -1414,22 +1322,31 @@ export function Atlas() {
                           <td>
                             <div className="asset-name">
                               <span className={"asset-avatar " + asset.kind}>
-                                {asset.symbol.slice(0, 1)}
+                                {asset.kind === "native" ? (
+                                  <Coin chain={scan.chain} />
+                                ) : (
+                                  asset.symbol.slice(0, 1)
+                                )}
                               </span>
                               <div>
                                 <strong>{asset.name}</strong>
                                 <span>
                                   {asset.symbol}
-                                  {asset.kind === "native"
+                                  {asset.kind === "native" ||
+                                  asset.symbol.toLowerCase() === asset.kind
                                     ? ""
                                     : " · " + asset.kind.toUpperCase()}
                                 </span>
                               </div>
                             </div>
                           </td>
-                          <td className="mono">{quantity(asset.balance)}</td>
-                          <td className="mono">{usd(asset.price)}</td>
-                          <td className="value-cell mono">
+                          <td className="mono" data-caption="Balance">
+                            {quantity(asset.balance)}
+                          </td>
+                          <td className="mono" data-caption="Price">
+                            {usd(asset.price)}
+                          </td>
+                          <td className="value-cell mono" data-caption="Value">
                             {usd(asset.value)}
                           </td>
                         </tr>
@@ -1484,7 +1401,7 @@ export function Atlas() {
                 <ActivityTable
                   activities={filteredActivities}
                   address={scan.address}
-                  example={false}
+                  example={example}
                   chain={scan.chain}
                 />
                 {!filteredActivities.length && (
@@ -1511,6 +1428,8 @@ export function Atlas() {
             {tab === "recover" && (
               <RecoverPanel
                 scan={scan}
+                acting={acting}
+                setActing={setActing}
                 onNotice={setNotice}
                 onError={setError}
               />
@@ -1519,9 +1438,21 @@ export function Atlas() {
         )}
       </main>
 
+      {!scan && (
+        <>
+          <div className="landscape" aria-hidden="true" />
+          <footer>
+            <span>
+              <ShieldCheck size={16} />
+              No wallet connection required
+            </span>
+            <span>by neervasa00000000</span>
+          </footer>
+        </>
+      )}
       {notice && (
         <div className="toast" role="status">
-          <Check size={15} />
+          <Info size={15} />
           <span>{notice}</span>
         </div>
       )}
@@ -1530,13 +1461,13 @@ export function Atlas() {
         ref={dialogRef}
         className="native-dialog"
         aria-labelledby="dialog-title"
-        onClose={() => setHelpOpen(false)}
+        onClose={() => setDialog(null)}
         onPointerDown={(event) => {
           pressedOutsideRef.current = isOutsideDialog(event);
         }}
         onPointerUp={(event) => {
           if (pressedOutsideRef.current && isOutsideDialog(event)) {
-            setHelpOpen(false);
+            setDialog(null);
           }
           pressedOutsideRef.current = false;
         }}
@@ -1546,35 +1477,87 @@ export function Atlas() {
             type="button"
             className="modal-close icon-button"
             aria-label="Close dialog"
-            onClick={() => setHelpOpen(false)}
+            onClick={() => setDialog(null)}
           >
             <X size={18} />
           </button>
-          <h1 id="dialog-title">How mochioosi works</h1>
-          <p>
-            Paste a public Solana, Bitcoin, or Ethereum address in the left
-            rail. mochioosi reads current balances and recent transactions, then
-            maps direct transfers and shared signers.
-          </p>
-          <ol>
-            <li>Use Overview for holdings, activity, and top counterparties.</li>
-            <li>Open Connections to inspect signatures and expand 1 hop.</li>
-            <li>Use Activity to load older transaction pages.</li>
-            <li>
-              On Solana, Get SOL back closes empty accounts, claims rewards,
-              and revokes delegates. On Ethereum, Revoke clears token, NFT, and
-              Permit2 approvals. The matching wallet signs every action.
-            </li>
-          </ol>
-          <p>
-            Tiny transfers are treated as possible dust. A connection is a lead,
-            not proof of ownership.
-          </p>
-          <form method="dialog">
-            <button type="submit" className="primary-button modal-done">
-              Close
-            </button>
-          </form>
+          {dialog === "saved" ? (
+            <div className="rail-saved">
+              <h1 id="dialog-title">Saved wallets</h1>
+              {saved.length > 0 ? (
+                <ul className="rail-saved-list">
+                  {saved.map((item) => (
+                    <li
+                      key={item.address}
+                      className={
+                        scan?.address === item.address ? "active-saved" : ""
+                      }
+                    >
+                      <button
+                        type="button"
+                        className="rail-saved-open"
+                        disabled={busy}
+                        onClick={() => {
+                          setDialog(null);
+                          reset();
+                          void investigate(item.address);
+                        }}
+                      >
+                        <Coin chain={detectChain(item.address)!} />
+                        <span className="mono">{item.label}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="rail-saved-del"
+                        onClick={() => removeSaved(item.address)}
+                        aria-label={"Remove " + item.label}
+                        title="Remove"
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="rail-saved-empty">
+                  Scan an address and choose Save to keep it in this browser.
+                </p>
+              )}
+            </div>
+          ) : (
+            <>
+              {" "}
+              <h1 id="dialog-title">How mochioosi works</h1>
+              <p>
+                Paste a public Solana, Bitcoin, or Ethereum address. mochioosi
+                reads current balances and recent transactions, then maps direct
+                transfers and shared signers.
+              </p>
+              <ol>
+                <li>
+                  Use Overview for holdings, activity, and top counterparties.
+                </li>
+                <li>
+                  Open Connections to inspect signatures and expand 1 hop.
+                </li>
+                <li>Use Activity to load older transaction pages.</li>
+                <li>
+                  On Solana, Get SOL back closes empty accounts, claims rewards,
+                  and revokes delegates. On Ethereum, Revoke clears token, NFT,
+                  and Permit2 approvals. The matching wallet signs every action.
+                </li>
+              </ol>
+              <p>
+                Tiny transfers are treated as possible dust. A connection is a
+                lead, not proof of ownership.
+              </p>
+              <form method="dialog">
+                <button type="submit" className="primary-button modal-done">
+                  Close
+                </button>
+              </form>
+            </>
+          )}
         </div>
       </dialog>
     </div>
@@ -1594,7 +1577,7 @@ function ActivityTable({
 }) {
   return (
     <div
-      className="table-scroll"
+      className="table-scroll compact-activity"
       tabIndex={0}
       role="region"
       aria-label="Wallet activity"
