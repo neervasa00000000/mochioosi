@@ -39,3 +39,69 @@ export function Coin({ chain }: { chain: ChainId }) {
     </svg>
   );
 }
+
+export function ScanningM({ mini = false }: { mini?: boolean }) {
+  return (
+    <svg
+      className={mini ? "scout-mini" : "scout"}
+      aria-hidden="true"
+      viewBox={mini ? "-3 -6 54 54" : "-25 -17 98 74"}
+    >
+      {!mini && (
+        <>
+          <ellipse
+            className="scout-shadow"
+            cx="24"
+            cy="49"
+            rx="20"
+            ry="2.3"
+            fill="#322112"
+            opacity=".1"
+          />
+          <g fill="#f4511e">
+            <path
+              className="scout-glint"
+              d="M-10 3Q-10 10-4 10Q-10 10-10 17Q-10 10-16 10Q-10 10-10 3"
+            />
+            <path
+              className="scout-glint"
+              d="M57 -6Q57 3 65 3Q57 3 57 12Q57 3 49 3Q57 3 57 -6"
+            />
+            <circle className="scout-glint" cx="-4" cy="-1" r="1.6" />
+          </g>
+        </>
+      )}
+      <g className="scout-body">
+        <path
+          fill="#f4511e"
+          d="M1 32C2 23 5 6 17 6c4 0 7 2 9 6 3-4 6-6 10-5 8 2 11 16 11 26 0 6-3 9-8 9-6 0-6-7-9-7-2 0-2 7-8 7-5 0-5-7-7-7-3 0-3 7-8 7-5 0-7-4-6-10Z"
+        />
+        <g className="scout-look">
+          <g className="scout-eyes" fill="#181715">
+            <rect x="16" y="18" width="5.5" height="11" rx="2.75" />
+            <rect x="30" y="17" width="6.5" height="13" rx="3.25" />
+          </g>
+          {!mini && (
+            <g stroke="#201d18" strokeLinecap="round">
+              <path d="m41 31 10 10" strokeWidth="5" />
+              <circle
+                cx="33.5"
+                cy="23.5"
+                r="11"
+                strokeWidth="2.6"
+                fill="#fff"
+                fillOpacity=".21"
+              />
+              <path
+                d="M35 16q4 1 5 5"
+                stroke="white"
+                strokeWidth="1.8"
+                fill="none"
+              />
+            </g>
+          )}
+        </g>
+      </g>
+    </svg>
+  );
+}

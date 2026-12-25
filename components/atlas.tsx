@@ -15,7 +15,6 @@ import {
   HelpCircle,
   Info,
   Layers3,
-  LoaderCircle,
   Network as NetworkIcon,
   Plus,
   RotateCcw,
@@ -38,8 +37,7 @@ import {
   combineActivity,
   historyDate,
 } from "@/lib/history";
-import { Brand, Coin } from "./marks";
-import { exampleScan } from "@/lib/example";
+import { Brand, Coin, ScanningM } from "./marks";
 import { RecoverPanel } from "./recover";
 
 const Network = dynamic(
@@ -48,7 +46,7 @@ const Network = dynamic(
     ssr: false,
     loading: () => (
       <div className="network-placeholder">
-        <LoaderCircle className="spin" size={16} />
+        <ScanningM mini />
         <span>Preparing network…</span>
       </div>
     ),
@@ -662,7 +660,38 @@ export function Atlas() {
         </button>
       </header>
       <main className="workspace-canvas">
-        {!scan && (
+        {loading && detectedChain && (
+          <section className="scan-scene">
+            <ScanningM />
+            <div role="status">
+              <h1>
+                Scanning {CHAINS[detectedChain].name}
+                <span aria-hidden="true">
+                  <i>.</i>
+                  <i>.</i>
+                  <i>.</i>
+                </span>
+              </h1>
+              <p>Checking balances and wallet activity</p>
+              <div className="scan-target">
+                <Coin chain={detectedChain} />
+                <span className="mono">{short(input, 7)}</span>
+              </div>
+            </div>
+            <button
+              type="button"
+              className="secondary-button"
+              onClick={() => {
+                controller.current?.abort();
+                setLoading(false);
+                requestAnimationFrame(() => addressField.current?.focus());
+              }}
+            >
+              Cancel scan
+            </button>
+          </section>
+        )}
+        {!scan && !loading && (
           <section className="intro">
             <h1>
               Wallet explorer<span>.</span>
@@ -692,11 +721,7 @@ export function Atlas() {
                 autoComplete="off"
                 disabled={busy}
               />
-              {loading ? (
-                <button type="button" onClick={reset} className="paste">
-                  Cancel
-                </button>
-              ) : input ? (
+              {input ? (
                 <button
                   type="button"
                   aria-label="Clear address"
@@ -721,16 +746,7 @@ export function Atlas() {
                 </button>
               )}
               <button type="submit" disabled={busy} className="scan-btn">
-                {loading ? (
-                  <>
-                    <LoaderCircle className="spin" size={18} />
-                    Scanning…
-                  </>
-                ) : (
-                  <>
-                    Scan wallet <ArrowRight size={19} />
-                  </>
-                )}
+                Scan wallet <ArrowRight size={19} />
               </button>
             </form>
             <div className="chains" aria-label="Supported networks">
@@ -746,17 +762,6 @@ export function Atlas() {
                 </span>
               ))}
             </div>
-            {!loading && !error && (
-              <button
-                className="example"
-                onClick={() => openScan(exampleScan())}
-              >
-                View example wallet <ArrowUpRight size={15} />
-              </button>
-            )}
-            {loading && (
-              <p role="status">Reading balances and recent activity…</p>
-            )}
           </section>
         )}
         {error && (
@@ -840,7 +845,7 @@ export function Atlas() {
                 <div role="status">
                   <strong>
                     {!scan.oldestReached && !paused && !busy && (
-                      <LoaderCircle size={15} className="spin" />
+                      <ScanningM mini />
                     )}
                     {historyState}
                   </strong>
@@ -1340,7 +1345,7 @@ export function Atlas() {
                             }
                           >
                             {expanding ? (
-                              <LoaderCircle className="spin" size={15} />
+                              <ScanningM mini />
                             ) : (
                               <Plus size={15} />
                             )}
