@@ -16,6 +16,7 @@ import {
   Info,
   Layers3,
   Network as NetworkIcon,
+  Route,
   Plus,
   RotateCcw,
   Search,
@@ -40,6 +41,18 @@ import {
 import { Coin, Fox } from "./marks";
 import { RecoverPanel } from "./recover";
 
+const Investigation = dynamic(
+  () => import("./investigation").then((m) => m.Investigation),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="network-placeholder">
+        <Fox mood="loading" />
+        Preparing map…
+      </div>
+    ),
+  },
+);
 const Network = dynamic(
   () => import("./network").then((module) => module.Network),
   {
@@ -53,7 +66,14 @@ const Network = dynamic(
   },
 );
 
-type Tab = "overview" | "network" | "assets" | "activity" | "recover";
+type Tab =
+  | "visual"
+  | "trace"
+  | "overview"
+  | "network"
+  | "assets"
+  | "activity"
+  | "recover";
 type Saved = { address: string; label: string };
 
 export function Atlas() {
@@ -65,6 +85,7 @@ export function Atlas() {
   const [showServices, setShowServices] = useState(false);
   const [loading, setLoading] = useState(false);
   const [expanding, setExpanding] = useState(false);
+  const [mapOpened, setMapOpened] = useState(false);
   const [openedRecovery, setOpenedRecovery] = useState(false);
   const [paused, setPaused] = useState(false);
   const [historyError, setHistoryError] = useState("");
@@ -88,6 +109,7 @@ export function Atlas() {
   const [acting, setActing] = useState(false);
   const busy = loading || expanding || acting;
   function changeView(view: Tab) {
+    if (view === "visual" || view === "trace") setMapOpened(true);
     if (view === "recover") setOpenedRecovery(true);
     setTab(view);
     setError("");
@@ -184,6 +206,7 @@ export function Atlas() {
 
   function openScan(result: Scan) {
     visited.current.clear();
+    setMapOpened(false);
     setOpenedRecovery(false);
     setPaused(false);
     setHistoryError("");
@@ -620,7 +643,8 @@ export function Atlas() {
     ["overview", "Overview", Compass],
     ["assets", "Assets", Layers3],
     ["activity", "Activity", ActivityIcon],
-    ["network", "Connections", NetworkIcon],
+    ["visual", "Visualizer", NetworkIcon],
+    ["trace", "Tracer", Route],
   ];
   if (canRecover) tabs.push(["recover", recoverLabel, Unlock]);
 
@@ -899,7 +923,12 @@ export function Atlas() {
               {tabs.map(([id, label, Icon]) => (
                 <button
                   key={id}
-                  aria-current={id === tab ? "page" : undefined}
+                  data-view={id}
+                  aria-current={
+                    id === tab || (id === "visual" && tab === "network")
+                      ? "page"
+                      : undefined
+                  }
                   disabled={acting}
                   onClick={() => changeView(id)}
                 >
@@ -1024,7 +1053,7 @@ export function Atlas() {
                         <button
                           type="button"
                           className="link-btn"
-                          onClick={() => changeView("network")}
+                          onClick={() => changeView("visual")}
                         >
                           <span>Graph</span>
                           <ArrowRight size={13} />
@@ -1125,8 +1154,26 @@ export function Atlas() {
               </div>
             )}
 
+            {mapOpened && (
+              <div hidden={tab !== "visual" && tab !== "trace"}>
+                <Investigation
+                  key={scan.address}
+                  scan={scan}
+                  tracing={tab === "trace"}
+                  openTrace={() => changeView("trace")}
+                  evidence={() => changeView("network")}
+                  notify={setNotice}
+                />
+              </div>
+            )}
             {tab === "network" && (
               <div className="network-view">
+                <button
+                  className="link-btn"
+                  onClick={() => changeView("visual")}
+                >
+                  ← Back to Visualizer
+                </button>
                 <section className="network-layout" aria-label="Wallet network">
                   <div className="graph-panel">
                     <div className="panel-heading">
@@ -1780,7 +1827,9 @@ export function Atlas() {
                   Use Overview for holdings, activity, and top counterparties.
                 </li>
                 <li>
-                  Open Connections to inspect signatures and expand 1 hop.
+                  Use Visualizer to explore transfers. Open Connections for
+                  co-signers and other evidence. In Tracer, pin transfers and
+                  follow the next wallet.
                 </li>
                 <li>
                   Keep this page open while older history loads. Provider

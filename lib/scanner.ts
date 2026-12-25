@@ -261,6 +261,30 @@ async function loadTransaction(signature: string) {
   }
 }
 
+export async function solanaTokenAccounts(address: string) {
+  return cached("token-accounts:" + address, 45, () =>
+    withRpcBudget(async () => {
+      const [spl, token2022] = await Promise.all([
+        rpc<{ value: TokenAccount[] }>("getTokenAccountsByOwner", [
+          address,
+          { programId: "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA" },
+          { encoding: "jsonParsed", commitment: "confirmed" },
+        ]).catch(() => ({ value: [] as TokenAccount[] })),
+        rpc<{ value: TokenAccount[] }>("getTokenAccountsByOwner", [
+          address,
+          { programId: "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb" },
+          { encoding: "jsonParsed", commitment: "confirmed" },
+        ]).catch(() => ({ value: [] as TokenAccount[] })),
+      ]);
+      return [
+        ...new Set(
+          [...spl.value, ...token2022.value].map((account) => account.pubkey),
+        ),
+      ];
+    }),
+  );
+}
+
 export async function historyFor(
   address: string,
   before?: string,

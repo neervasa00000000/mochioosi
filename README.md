@@ -26,6 +26,8 @@ Set HELIUS_API_KEY for Helius RPC and DAS metadata, including compressed NFTs. A
 - Automatic history backfill while the page stays open. Pause and resume at the current cursor. Bitcoin checks the confirmed count against the initial summary. Solana follows separate cursors for the wallet and each currently visible token account. Ethereum follows independent block positions for transactions, internal calls, ERC-20, ERC-721 and ERC-1155 transfers. The Activity table displays 100 rows at a time.
 - System and parsed token transfers, including inner instructions. Token account owners are resolved from transaction balance metadata.
 - Swap classification when a parsed swap instruction or recognized swap/route log accompanies wallet transfers.
+- Visualizer map of loaded transfers, with filters, a timeline, and expansion of a counterparty.
+- Tracer that pins transfers and follows later outgoing transfers of the same asset across hops. The next hop is the earliest later transfer in the loaded history and is not proof that the same funds moved.
 - Directed network, signature links, repeated and reciprocal transfer evidence, shared signers, and shared observed senders after expanding a counterparty.
 - Filtering for executable/program-owned accounts and native transfers below 0.00001 SOL.
 - Up to 16 counterparties per scan and up to 48 graph nodes after expansion.

@@ -5,7 +5,7 @@ import {
   validCursor,
   validSolanaAddress,
 } from "@/lib/address";
-import { historyFor } from "@/lib/scanner";
+import { historyFor, solanaTokenAccounts } from "@/lib/scanner";
 import { ProviderError, withRpcBudget } from "@/lib/rpc";
 import { admit } from "@/lib/limits";
 
@@ -38,6 +38,23 @@ export async function GET(request: Request) {
       { status: 429 },
     );
   try {
+    if (params.get("accounts") === "1") {
+      if (chain !== "solana" || account)
+        return NextResponse.json(
+          { error: "Token accounts can be listed only for a Solana wallet." },
+          { status: 400 },
+        );
+      return NextResponse.json(
+        {
+          address,
+          tokenAccounts: await withRpcBudget(
+            () => solanaTokenAccounts(address),
+            20000,
+          ),
+        },
+        { headers: { "Cache-Control": "no-store" } },
+      );
+    }
     return NextResponse.json(
       await withRpcBudget(
         () => historyFor(address, cursor ?? undefined, account ?? undefined),
