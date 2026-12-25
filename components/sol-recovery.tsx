@@ -1,10 +1,11 @@
+import { Fox } from "./marks";
 import { useRef, useState } from "react";
 import {
   ChevronDown,
   ExternalLink,
   Flame,
-  LoaderCircle,
   RefreshCw,
+  LoaderCircle,
   ShieldCheck,
   Wallet,
   X,
@@ -157,7 +158,7 @@ export function SolRecovery({
         <div className="sol-empty" role="status">
           {loading ? (
             <>
-              <LoaderCircle size={19} className="spin" />
+              <Fox mood="loading" />
               Checking token accounts, stake and rewards…
             </>
           ) : (

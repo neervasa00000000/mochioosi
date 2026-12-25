@@ -37,7 +37,7 @@ import {
   combineActivity,
   historyDate,
 } from "@/lib/history";
-import { Brand, Coin, ScanningM } from "./marks";
+import { Coin, Fox } from "./marks";
 import { RecoverPanel } from "./recover";
 
 const Network = dynamic(
@@ -46,7 +46,7 @@ const Network = dynamic(
     ssr: false,
     loading: () => (
       <div className="network-placeholder">
-        <ScanningM mini />
+        <Fox mood="loading" />
         <span>Preparing network…</span>
       </div>
     ),
@@ -633,7 +633,7 @@ export function Atlas() {
           disabled={expanding || acting}
           aria-label="mochioosi home"
         >
-          <Brand />
+          <Fox brand mood={scan ? "success" : "idle"} />
           mochioosi
         </button>
         <button
@@ -662,7 +662,7 @@ export function Atlas() {
       <main className="workspace-canvas">
         {loading && detectedChain && (
           <section className="scan-scene">
-            <ScanningM />
+            <Fox mood="scan" />
             <div role="status">
               <h1>
                 Scanning {CHAINS[detectedChain].name}
@@ -766,7 +766,7 @@ export function Atlas() {
         )}
         {error && (
           <div className="canvas-banner error" role="alert">
-            <Info size={16} />
+            <Fox mood="error" />
             <span>{error}</span>
             <button
               type="button"
@@ -844,8 +844,18 @@ export function Atlas() {
               <section className="history-progress">
                 <div role="status">
                   <strong>
-                    {!scan.oldestReached && !paused && !busy && (
-                      <ScanningM mini />
+                    {historyError ? (
+                      <Fox mood="error" />
+                    ) : scan.oldestReached ? (
+                      <Fox
+                        mood={
+                          historyState === "Partial history"
+                            ? "idle"
+                            : "success"
+                        }
+                      />
+                    ) : (
+                      !paused && !busy && <Fox mood="loading" />
                     )}
                     {historyState}
                   </strong>
@@ -1345,7 +1355,7 @@ export function Atlas() {
                             }
                           >
                             {expanding ? (
-                              <ScanningM mini />
+                              <Fox mood="loading" />
                             ) : (
                               <Plus size={15} />
                             )}

@@ -1,9 +1,5 @@
 import type { ChainId } from "@/lib/chains";
 
-export function Brand() {
-  return <span className="mochi-mark" aria-hidden="true" />;
-}
-
 export function Coin({ chain }: { chain: ChainId }) {
   return (
     <svg viewBox="0 0 32 32" width="21" height="21" aria-hidden="true">
@@ -40,14 +36,25 @@ export function Coin({ chain }: { chain: ChainId }) {
   );
 }
 
-export function ScanningM({ mini = false }: { mini?: boolean }) {
+type FoxMood = "idle" | "scan" | "loading" | "success" | "error";
+
+export function Fox({
+  mood = "idle",
+  brand = false,
+}: {
+  mood?: FoxMood;
+  brand?: boolean;
+}) {
+  const scan = mood === "scan";
+  const tail = mood === "loading";
+  const size = brand ? "mochi-mark" : scan ? "scout" : "scout-mini";
   return (
     <svg
-      className={mini ? "scout-mini" : "scout"}
       aria-hidden="true"
-      viewBox={mini ? "-3 -6 54 54" : "-25 -17 98 74"}
+      className={size + " fox fox-" + mood}
+      viewBox={scan ? "-25 -22 98 79" : tail ? "-2 -7 69 54" : "-1 -5 50 50"}
     >
-      {!mini && (
+      {scan && (
         <>
           <ellipse
             className="scout-shadow"
@@ -71,29 +78,74 @@ export function ScanningM({ mini = false }: { mini?: boolean }) {
           </g>
         </>
       )}
-      <g className="scout-body">
-        <path
-          fill="#f4511e"
-          d="M1 32C2 23 5 6 17 6c4 0 7 2 9 6 3-4 6-6 10-5 8 2 11 16 11 26 0 6-3 9-8 9-6 0-6-7-9-7-2 0-2 7-8 7-5 0-5-7-7-7-3 0-3 7-8 7-5 0-7-4-6-10Z"
-        />
-        <g className="scout-look">
-          <g className="scout-eyes" fill="#181715">
-            <rect x="16" y="18" width="5.5" height="11" rx="2.75" />
-            <rect x="30" y="17" width="6.5" height="13" rx="3.25" />
+
+      <g className="fox-body" fill="#f4511e">
+        {tail && (
+          <g className="fox-tail">
+            <path d="M34 34Q45 29 49 17Q51 11 63 6C68 31 56 46 35 40Z" />
+            <path
+              d="M49 17Q51 11 63 6Q65 16 63 24L57 19L55 22Z"
+              fill="#fff4dc"
+            />
           </g>
-          {!mini && (
+        )}
+        <g className="fox-ear-left">
+          <path d="M5 20Q3 9 5 -1Q5.7 -4 9 -2Q16 2 21 10L15 19Z" />
+          <path fill="#722b19" d="M8 14Q6.8 8 7.7 2.6Q12 5 15 10Z" />
+        </g>
+        <g className="fox-ear-right">
+          <path d="M29 11Q36 2 42 0Q45 -1 45 3Q46 13 43 23Z" />
+          <path fill="#722b19" d="M35 10Q38 6 42.2 4Q43 10 41 16Z" />
+        </g>
+        <path d="M1 32C2 23 5 6 17 6c4 0 7 2 9 6 3-4 6-6 10-5 8 2 11 16 11 26 0 6-3 9-8 9-6 0-6-7-9-7-2 0-2 7-8 7-5 0-5-7-7-7-3 0-3 7-8 7-5 0-7-4-6-10Z" />
+        <g className="fox-face" fill="#191713">
+          <path
+            fill="#fff4dc"
+            d="M25 29Q18 20 6 22Q9 31 18 32Q23 33 25 36Q27 33 32 32Q41 31 44 22Q32 20 25 29"
+          />
+          <g className="fox-eyes">
+            <rect x="16" y="15.5" width="5.4" height="10.4" rx="2.7" />
+            <rect
+              className="fox-right-eye"
+              x="28.6"
+              y="15.5"
+              width="5.4"
+              height="10.4"
+              rx="2.7"
+            />
+          </g>
+          {mood === "success" && (
+            <path
+              className="fox-wink"
+              d="M28 22Q31 17 35 22"
+              stroke="#191713"
+              strokeWidth="3"
+              strokeLinecap="round"
+              fill="none"
+            />
+          )}
+          {mood === "error" && (
+            <path
+              d="M14 13l6 -3m10 3 5 1"
+              stroke="#191713"
+              strokeWidth="2.3"
+              strokeLinecap="round"
+            />
+          )}
+          <path d="M21.5 28.7C21.5 26.6 28.5 26.6 28.5 28.7C28.5 30 26.2 32 25 32S21.5 30 21.5 28.7" />
+          {scan && (
             <g stroke="#201d18" strokeLinecap="round">
-              <path d="m41 31 10 10" strokeWidth="5" />
+              <path d="m39 28 11 10" strokeWidth="5" />
               <circle
-                cx="33.5"
-                cy="23.5"
-                r="11"
+                cx="31.5"
+                cy="20.5"
+                r="10.6"
                 strokeWidth="2.6"
                 fill="#fff"
                 fillOpacity=".21"
               />
               <path
-                d="M35 16q4 1 5 5"
+                d="M33 13q4 1 5 5"
                 stroke="white"
                 strokeWidth="1.8"
                 fill="none"

@@ -182,7 +182,7 @@ footer {
 .mochi-mark {
   width: 42px;
   aspect-ratio: 1;
-  background: url("/mochi.svg") center / contain no-repeat;
+  overflow: visible;
   flex-shrink: 0;
 }
 .saved-trigger span {
@@ -2477,9 +2477,9 @@ dialog.native-dialog::backdrop {
 }
 .scout { width: clamp(184px, 23vw, 232px); overflow: visible; }
 .scout-mini { width: 23px; height: 23px; flex: none; overflow: visible; }
-.scout-body { transform-origin: 24px 42px; }
-.scout-look { transform-origin: 26px 24px; }
-.scout-eyes { transform-origin: 25px 24px; }
+.fox-body { transform-origin: 24px 42px; }
+.fox-face { transform-origin: 25px 23px; transform: rotate(5deg); }
+.fox-eyes, .fox-right-eye { transform-origin: 25px 21px; }
 .scout-shadow { transform-origin: 24px 49px; }
 .scout-glint { transform-box: fill-box; transform-origin: center; }
 .scan-scene h1 {
@@ -2492,10 +2492,10 @@ dialog.native-dialog::backdrop {
 .scan-target { display: inline-flex; gap: 9px; align-items: center; font-size: 14px; }
 .scan-scene button { margin: 30px auto 16px; min-height: 42px; padding-inline: 20px; }
 @media (prefers-reduced-motion: no-preference) {
-  .scout-body { animation: mochi-hop 1.6s ease-in-out infinite; }
+  .fox-scan .fox-body, .fox-loading .fox-body { animation: mochi-hop 1.6s ease-in-out infinite; }
   .scout-shadow { animation: mochi-shadow 1.6s ease-in-out infinite; }
-  .scout-look { animation: mochi-search 3.2s ease-in-out infinite; }
-  .scout-eyes { animation: mochi-blink 3.2s linear infinite; }
+  .fox-scan .fox-face { animation: mochi-search 3.2s ease-in-out infinite; }
+  .fox-scan .fox-eyes, .fox-loading .fox-eyes { animation: mochi-blink 3.2s linear infinite; }
   .scout-glint { animation: mochi-spark 1.6s ease-in-out infinite; }
   .scout-glint:nth-child(2) { animation-delay: -.85s; }
   .scout-glint:nth-child(3) { animation-delay: -.2s; }
@@ -2514,9 +2514,46 @@ dialog.native-dialog::backdrop {
 }
 @keyframes mochi-search {
   0%, 100% { transform: translateX(2px) rotate(6deg); }
-  35%, 57% { transform: translateX(-5px) rotate(-7deg); }
+  35%, 57% { transform: translateX(-2px) rotate(-7deg); }
   73% { transform: translateY(2px); }
 }
 @keyframes mochi-blink { 0%, 73%, 78%, 100% { transform: none; } 75% { transform: scaleY(.08); } }
 @keyframes mochi-spark { 0%, 80%, 100% { transform: scale(.15) rotate(-30deg); opacity: 0; } 40% { transform: scale(1); opacity: 1; } }
 @keyframes mochi-dot { 0%, 55%, 100% { transform: none; } 25% { transform: translateY(-.14em); } }
+
+.fox-ear-left { transform-origin: 12px 13px; }
+.fox-ear-right { transform-origin: 38px 14px; }
+.fox-tail { transform-origin: 40px 36px; }
+.fox-wink { opacity: 0; }
+.fox-loading { width: 31px; }
+.fox-error { width: 34px; height: 34px; }
+.fox-error .fox-body { transform: rotate(-9deg); }
+.fox-error .fox-ear-left { transform: rotate(-48deg); }
+.fox-error .fox-ear-right { transform: rotate(48deg); }
+@media (prefers-reduced-motion: no-preference) {
+  .fox-scan .fox-ear-right { animation: ear-flick 3.2s .6s infinite; }
+  .fox-scan .fox-ear-left { animation: ear-flick 3.2s 1.9s infinite; }
+  .wordmark:is(:hover,:focus-visible) .fox-ear-right { animation: ear-flick 1.4s; }
+  .wordmark:is(:hover,:focus-visible) .fox-ear-left { animation: ear-flick 1.4s .1s; }
+  .fox-loading .fox-tail { animation: fox-wag .65s ease-in-out infinite alternate; }
+  .fox-success .fox-body { animation: fox-jump .85s ease-in-out; }
+  .fox-success .fox-right-eye { animation: fox-close 1.25s; }
+  .fox-success .fox-wink { animation: fox-wink 1.25s; }
+  .fox-error .fox-ear-left,.fox-error .fox-ear-right { animation: fox-droop .5s ease-out; }
+  .fox-error .fox-body { animation: fox-tilt .65s ease-in-out; }
+}
+@keyframes ear-flick {
+  0%, 26%, 100% { transform: rotate(0); }
+  8% { transform: rotate(20deg); }
+  15% { transform: rotate(-10deg); }
+}
+@keyframes fox-wag { from { transform: rotate(-16deg); } to { transform: rotate(34deg); } }
+@keyframes fox-jump {
+  15%, 74% { transform: scale(1.1,.84); }
+  44% { transform: translateY(-12px) rotate(10deg); }
+  86% { transform: scale(.96,1.06); }
+}
+@keyframes fox-close { 0%, 28%, 78%, 100% { transform: none; } 36%, 70% { transform: scaleY(0); } }
+@keyframes fox-wink { 0%, 34%, 73%, 100% { opacity: 0; } 36%, 70% { opacity: 1; } }
+@keyframes fox-droop { from { transform: rotate(0); } }
+@keyframes fox-tilt { 0%, 40% { transform: rotate(0); } }

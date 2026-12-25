@@ -1,5 +1,6 @@
 "use client";
 
+import { Fox } from "./marks";
 import { useEffect, useMemo, useState } from "react";
 import { Buffer } from "buffer";
 import { Transaction } from "@solana/web3.js";
@@ -488,11 +489,7 @@ export function RecoverPanel({
             onClick={load}
             disabled={loading || acting}
           >
-            {loading ? (
-              <LoaderCircle className="spin" size={14} />
-            ) : (
-              <Unlock size={14} />
-            )}
+            {loading ? <Fox mood="loading" /> : <Unlock size={14} />}
             {report ? "Refresh" : "Find approvals"}
           </button>
           <button
@@ -537,6 +534,9 @@ export function RecoverPanel({
           <div className="history-progress">
             <div role="status">
               <strong>
+                {endBlock !== null && !approvalPause && !acting && (
+                  <Fox mood="loading" />
+                )}
                 {endBlock === null
                   ? "Reached block 0"
                   : approvalPause || acting
