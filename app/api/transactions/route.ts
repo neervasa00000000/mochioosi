@@ -3,9 +3,10 @@ import {
   detectChain,
   normalizeAddress,
   validCursor,
+  validSolanaAddress,
 } from "@/lib/address";
 import { historyFor } from "@/lib/scanner";
-import { ProviderError } from "@/lib/rpc";
+import { ProviderError, withRpcBudget } from "@/lib/rpc";
 import { admit } from "@/lib/limits";
 
 export const runtime = "nodejs";
@@ -14,9 +15,16 @@ export const maxDuration = 60;
 export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
   const raw = params.get("address") ?? "";
-  const cursor = params.get("before");
+  const cursor = params.get("before") || null;
   const chain = detectChain(raw);
-  if (!chain || raw.length > 90 || !validCursor(cursor, chain)) {
+  const account = params.get("account");
+  if (
+    !chain ||
+    (account !== null &&
+      (chain !== "solana" || !validSolanaAddress(account))) ||
+    raw.length > 90 ||
+    !validCursor(cursor, chain)
+  ) {
     return NextResponse.json(
       { error: "The address or transaction cursor is invalid." },
       { status: 400 },
@@ -30,9 +38,15 @@ export async function GET(request: Request) {
       { status: 429 },
     );
   try {
-    return NextResponse.json(await historyFor(address, cursor ?? undefined), {
-      headers: { "Cache-Control": "no-store" },
-    });
+    return NextResponse.json(
+      await withRpcBudget(
+        () => historyFor(address, cursor ?? undefined, account ?? undefined),
+        42000,
+      ),
+      {
+        headers: { "Cache-Control": "no-store" },
+      },
+    );
   } catch (error) {
     return NextResponse.json(
       {

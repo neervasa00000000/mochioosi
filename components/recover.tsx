@@ -83,6 +83,8 @@ export function RecoverPanel({
   onNotice: (value: string) => void;
   onError: (value: string) => void;
 }) {
+  const [endBlock, setEndBlock] = useState<string | null>("latest");
+  const [approvalPause, setApprovalPause] = useState("");
   const [report, setReport] = useState<Report | null>(null);
   const [loading, setLoading] = useState(false);
   const [blocked, setBlocked] = useState<{ id: string; reason: string }[]>([]);
@@ -114,6 +116,71 @@ export function RecoverPanel({
     provider.on?.("chainChanged", readChain);
     return () => provider.removeListener?.("chainChanged", readChain);
   }, [scan.chain, wallet]);
+  useEffect(() => {
+    if (
+      !report ||
+      scan.chain !== "ethereum" ||
+      endBlock === null ||
+      approvalPause ||
+      loading ||
+      acting
+    )
+      return;
+    const abort = new AbortController();
+    let attempts = 0;
+    let timer = setTimeout(next, scan.oldestReached ? 2400 : 4600);
+    async function next() {
+      try {
+        const page = await readJson<
+          Pick<Report, "items" | "warnings"> & { nextBlock: number | null }
+        >("/api/recover?address=" + scan.address + "&toBlock=" + endBlock, {
+          signal: abort.signal,
+        });
+        if (abort.signal.aborted) return;
+        if (
+          page.nextBlock !== null &&
+          (!Number.isSafeInteger(page.nextBlock) ||
+            page.nextBlock < 0 ||
+            (endBlock !== "latest" && page.nextBlock >= Number(endBlock)))
+        )
+          throw new Error("Invalid block range");
+        setReport((old) => {
+          if (!old) return old;
+          const items = new Map(old.items.map((item) => [item.id, item]));
+          for (const item of page.items)
+            if (!items.has(item.id)) items.set(item.id, item);
+          return {
+            ...old,
+            items: [...items.values()],
+            warnings: [...new Set([...old.warnings, ...page.warnings])],
+          };
+        });
+        setEndBlock(page.nextBlock === null ? null : String(page.nextBlock));
+      } catch {
+        if (abort.signal.aborted) return;
+        if (++attempts < 3) {
+          timer = setTimeout(next, attempts * 6000);
+          return;
+        }
+        setApprovalPause(
+          "Provider unavailable. Approval history is incomplete.",
+        );
+      }
+    }
+    return () => {
+      clearTimeout(timer);
+      abort.abort();
+    };
+  }, [
+    scan.address,
+    scan.chain,
+    scan.oldestReached,
+    report,
+    endBlock,
+    approvalPause,
+    loading,
+    acting,
+  ]);
   const matching =
     wallet &&
     (scan.chain === "ethereum"
@@ -151,13 +218,15 @@ export function RecoverPanel({
         "/api/recover?address=" + encodeURIComponent(scan.address),
       );
       setReport(next);
+      setEndBlock("latest");
+      setApprovalPause("");
       setSelected(
         next.items
           .filter(
             (item) =>
               item.actionable &&
-              (scan.chain !== "solana" ||
-                ["close", "excess-rent", "pump-claim"].includes(item.kind)) &&
+              scan.chain === "solana" &&
+              ["close", "excess-rent", "pump-claim"].includes(item.kind) &&
               !lookalikeToken(item.symbol, item.mint || item.account),
           )
           .map((item) => item.id)
@@ -166,6 +235,22 @@ export function RecoverPanel({
       setBurnAck(false);
       setLookalikeAck(false);
     } catch (cause) {
+      if (scan.chain === "ethereum") {
+        setReport({
+          address: scan.address,
+          chain: "ethereum",
+          items: [],
+          warnings: [
+            "Quick preview unavailable. Checking approval events by block.",
+          ],
+          reclaimableSol: 0,
+        });
+        setEndBlock("latest");
+        setApprovalPause("");
+        setSelected([]);
+        setLookalikeAck(false);
+        return;
+      }
       onError(
         cause instanceof Error
           ? cause.message
@@ -449,6 +534,41 @@ export function RecoverPanel({
       )}
       {report && (
         <>
+          <div className="history-progress">
+            <div role="status">
+              <strong>
+                {endBlock === null
+                  ? "Reached block 0"
+                  : approvalPause || acting
+                    ? "Approval scan paused"
+                    : "Checking approval history"}
+              </strong>
+              <span>
+                {approvalPause ||
+                  (endBlock === null
+                    ? "Review any missing checks below."
+                    : endBlock === "latest"
+                      ? "Starting at the latest block…"
+                      : "Remaining blocks 0–" +
+                        Number(endBlock).toLocaleString())}
+              </span>
+            </div>
+            {endBlock !== null && (
+              <button
+                className="secondary-button"
+                disabled={acting || loading}
+                onClick={() =>
+                  setApprovalPause(
+                    approvalPause
+                      ? ""
+                      : "Earlier permissions may still be missing.",
+                  )
+                }
+              >
+                {approvalPause ? "Resume checks" : "Pause checks"}
+              </button>
+            )}
+          </div>
           <div className="recover-summary">
             <div>
               <span>Approvals</span>
@@ -568,7 +688,7 @@ export function RecoverPanel({
             <p className="empty-message">
               <Check size={14} />{" "}
               {scan.chain === "ethereum"
-                ? "No approvals found in this scan."
+                ? "No live approvals found in the records checked so far."
                 : "Nothing recoverable found in this scan."}
             </p>
           )}
@@ -767,7 +887,7 @@ function visualFor(item: RecoverItem) {
       short(item.mint || item.account, 8) +
       (item.unlimited ? " · unlimited allowance" : " · allowance still live"),
     action: "Set allowance to 0",
-    toTitle: "Spender blocked",
+    toTitle: "After revocation",
     toDetail:
       tokenLabel(item) +
       " stays in the wallet · that spender can no longer move it",

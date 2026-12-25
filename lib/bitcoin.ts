@@ -8,8 +8,6 @@ import { withRpcBudget } from "./budget";
 import { ProviderError } from "./rpc";
 import type { Activity, Asset, HistoryPage, Scan, Transfer } from "./types";
 
-const PAGE_SIZE = 20;
-
 type BtcAddress = {
   chain_stats: {
     funded_txo_sum: number;
@@ -69,7 +67,10 @@ function parseTx(tx: BtcTx, wallet: string): Activity {
   const walletSpent = inputAddresses.includes(wallet);
   if (walletSpent) {
     for (const output of tx.vout) {
-      if (!output.scriptpubkey_address || output.scriptpubkey_address === wallet)
+      if (
+        !output.scriptpubkey_address ||
+        output.scriptpubkey_address === wallet
+      )
         continue;
       const amount = output.value / 1e8;
       if (amount > 0)
@@ -115,30 +116,54 @@ export async function bitcoinHistory(
   address: string,
   before?: string,
 ): Promise<HistoryPage> {
-  return cached("btc-history:" + address + ":" + (before ?? "latest"), 45, () =>
-    withRpcBudget(async () => {
-      const path = before
-        ? "/address/" + address + "/txs/chain/" + before
-        : "/address/" + address + "/txs";
-      const rows = await btcGet<BtcTx[]>(path);
-      const page = rows.slice(0, PAGE_SIZE);
-      return {
-        address,
-        chain: "bitcoin",
-        activities: page.map((tx) => parseTx(tx, address)),
-        nextCursor:
-          rows.length >= PAGE_SIZE ? page.at(-1)?.txid ?? null : null,
-        oldestReached: rows.length < PAGE_SIZE,
-        warnings: page.some((tx) => !tx.status.confirmed)
-          ? ["Unconfirmed mempool transactions are included and can still change."]
-          : [],
-      };
-    }),
+  return cached(
+    "btc-history-v2:" + address + ":" + (before ?? "latest"),
+    45,
+    () =>
+      withRpcBudget(async () => {
+        const path = before
+          ? "/address/" + address + "/txs/chain/" + before
+          : "/address/" + address + "/txs";
+        const rows = await btcGet<BtcTx[]>(path);
+        if (
+          !before &&
+          Array.isArray(rows) &&
+          !rows.some((tx) => tx.status?.confirmed)
+        ) {
+          rows.push(
+            ...(await btcGet<BtcTx[]>("/address/" + address + "/txs/chain")),
+          );
+        }
+        if (
+          !Array.isArray(rows) ||
+          rows.some(
+            (tx) =>
+              !/^[0-9a-f]{64}$/i.test(tx.txid) ||
+              typeof tx.status?.confirmed !== "boolean",
+          )
+        )
+          throw new ProviderError("Invalid Bitcoin history response.");
+        const page = rows;
+        const confirmed = page.filter((tx) => tx.status.confirmed);
+        const nextCursor = confirmed.at(-1)?.txid ?? null;
+        return {
+          address,
+          chain: "bitcoin",
+          activities: page.map((tx) => parseTx(tx, address)),
+          nextCursor,
+          oldestReached: !nextCursor,
+          warnings: page.some((tx) => !tx.status.confirmed)
+            ? [
+                "Unconfirmed mempool transactions are included and can still change.",
+              ]
+            : [],
+        };
+      }),
   );
 }
 
 export async function scanBitcoin(address: string): Promise<Scan> {
-  return cached("scan:bitcoin:" + address, 45, () =>
+  return cached("scan:bitcoin-v2:" + address, 45, () =>
     withRpcBudget(async () => {
       const warnings: string[] = [];
       const [info, history, quotes] = await Promise.all([
@@ -206,12 +231,13 @@ export async function scanBitcoin(address: string): Promise<Scan> {
         edges: network.edges,
         nextCursor: history.nextCursor,
         oldestReached: history.oldestReached,
+        expectedConfirmed: info.chain_stats.tx_count,
         warnings,
         completeness: {
           assets:
             "Confirmed and mempool UTXO balance in BTC. Token overlays such as Ordinals and Runes are outside this scan.",
           history:
-            "Up to 20 recent confirmed transactions per page, plus the current mempool page on the first request.",
+            "Confirmed address transactions plus the first mempool page. The confirmed count is checked against the initial address summary.",
           network:
             "Counterparties come from inputs and outputs in the inspected transactions. Change outputs back to the same wallet are omitted.",
           classifications:

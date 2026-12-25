@@ -234,7 +234,7 @@ export function buildNetwork(
       signatures: [],
     };
     edge.sol += sol;
-    if (!edge.signatures.includes(tx.signature))
+    if (edge.signatures.at(-1) !== tx.signature)
       edge.signatures.push(tx.signature);
     edge.count = edge.signatures.length;
     edgeMap.set(id, edge);

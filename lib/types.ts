@@ -76,6 +76,9 @@ export type Scan = {
   address: string;
   chain: ChainId;
   nativeSymbol: string;
+  expectedConfirmed?: number;
+  tokenAccounts?: string[];
+  historyAccount?: string;
   mode: "live" | "example";
   scannedAt: string;
   provider: string;

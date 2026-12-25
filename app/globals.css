@@ -2474,3 +2474,13 @@ dialog.native-dialog::backdrop {
     scroll-margin-bottom: 95px;
   }
 }
+
+.history-progress,.history-pages,.history-progress>div,.history-progress strong{
+ display:flex;align-items:center;gap:8px 16px;flex-wrap:wrap;
+}
+.history-progress,.history-pages{
+ justify-content:space-between;padding:14px 18px;border:1px solid var(--line,#dedbd4);border-radius:12px;background:white;font-size:13px;
+}
+.history-progress>div{flex:1;min-width:190px;color:#55534d}
+.history-progress strong{gap:7px;color:#23231e}
+.history-pages{justify-content:center;border-width:1px 0;border-radius:0}

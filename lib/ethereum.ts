@@ -6,9 +6,19 @@ import { buildNetwork } from "./intelligence";
 import { cached, saveScan } from "./storage";
 import { withRpcBudget } from "./budget";
 import { ProviderError } from "./rpc";
-import type { Activity, Asset, HistoryPage, Scan, Transfer } from "./types";
+import type { Activity, Asset, HistoryPage, Scan } from "./types";
 
-const PAGE_SIZE = 20;
+import {
+  feeds,
+  blockPage,
+  decodePositions,
+  historyBatch,
+  indexedActivity,
+  combineActivity,
+  type IndexedRow,
+  type Feed,
+  type Position,
+} from "./history";
 
 type EthplorerInfo = {
   ETH?: { balance?: number; rawBalance?: string; price?: { rate?: number } };
@@ -24,29 +34,6 @@ type EthplorerInfo = {
       price?: { rate?: number } | false;
     };
   }[];
-};
-
-type EthTx = {
-  timestamp: number;
-  from: string;
-  to: string;
-  hash: string;
-  value: number;
-  success?: boolean;
-};
-
-type TokenOp = {
-  timestamp: number;
-  transactionHash: string;
-  from: string;
-  to: string;
-  value: string;
-  type?: string;
-  tokenInfo?: {
-    address?: string;
-    symbol?: string;
-    decimals?: string | number;
-  };
 };
 
 function rpcUrl() {
@@ -82,7 +69,9 @@ async function ethBalance(address: string) {
         timeout: 10_000,
       });
       if (response.status === 429 || response.status >= 500) {
-        lastError = new ProviderError("The Ethereum RPC provider is unavailable.");
+        lastError = new ProviderError(
+          "The Ethereum RPC provider is unavailable.",
+        );
         await pause(400 * 2 ** attempt);
         continue;
       }
@@ -107,7 +96,7 @@ async function ethBalance(address: string) {
 async function ethplorer<T>(path: string): Promise<T> {
   const join = path.includes("?") ? "&" : "?";
   let lastError: unknown;
-  for (let attempt = 0; attempt < 4; attempt++) {
+  for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const response = await safeFetch(
         "https://api.ethplorer.io" +
@@ -131,7 +120,7 @@ async function ethplorer<T>(path: string): Promise<T> {
       return (await response.json()) as T;
     } catch (error) {
       lastError = error;
-      if (attempt < 3) await pause(500 * 2 ** attempt);
+      if (attempt < 1) await pause(500 * 2 ** attempt);
     }
   }
   throw lastError instanceof ProviderError
@@ -151,143 +140,136 @@ function parseAmount(raw: string | undefined, decimals: number) {
   return { amount, raw: value.toString() };
 }
 
+async function feedPage(address: string, feed: Feed, pos: Position) {
+  const [end, page] = pos;
+  const query = new URLSearchParams({
+    module: "account",
+    action: feed,
+    address,
+    startblock: "0",
+    endblock: String(end),
+    page: String(page),
+    offset: String(historyBatch),
+    sort: "desc",
+  });
+  const key = process.env.ETHERSCAN_API_KEY?.trim();
+  const urls = [
+    "https://api.routescan.io/v2/network/mainnet/evm/1/etherscan/api?" + query,
+  ];
+  if (key)
+    urls.push(
+      "https://api.etherscan.io/v2/api?chainid=1&" +
+        query +
+        "&apikey=" +
+        encodeURIComponent(key),
+    );
+  for (const url of urls) {
+    try {
+      const res = await safeFetch(url, { timeout: 11000 });
+      if (!res.ok) continue;
+      const data = await res.json();
+      if (
+        !Array.isArray(data.result) ||
+        !(
+          data.status === "1" ||
+          (data.result.length === 0 &&
+            /no transactions found/i.test(data.message))
+        )
+      )
+        continue;
+      return blockPage(data.result as IndexedRow[], pos);
+    } catch {
+      continue;
+    }
+  }
+  throw new ProviderError(
+    "Ethereum history is temporarily unavailable. Resume to retry the same page.",
+  );
+}
+
 export async function ethereumHistory(
   address: string,
   before?: string,
 ): Promise<HistoryPage> {
-  return cached("eth-history:" + address + ":" + (before ?? "latest"), 45, () =>
-    withRpcBudget(async () => {
-      const stamp = before ? "&timestamp=" + encodeURIComponent(before) : "";
-      const [txs, history] = await Promise.all([
-        ethplorer<EthTx[]>(
-          "/getAddressTransactions/" +
-            address +
-            "?limit=" +
-            PAGE_SIZE +
-            stamp,
-        ),
-        ethplorer<{ operations?: TokenOp[] }>(
-          "/getAddressHistory/" +
-            address +
-            "?limit=" +
-            PAGE_SIZE +
-            "&type=transfer" +
-            stamp,
-        ).catch(() => ({ operations: [] as TokenOp[] })),
-      ]);
-      const byHash = new Map<string, Activity>();
-      for (const tx of txs) {
-        const from = tx.from?.toLowerCase() ?? "";
-        const to = tx.to?.toLowerCase() ?? "";
-        const transfers: Transfer[] = [];
-        if (from && to && tx.value > 0) {
-          transfers.push({
-            source: from,
-            destination: to,
-            mint: "ETH",
-            amount: tx.value,
-            symbol: "ETH",
-          });
-        }
-        const failed = tx.success === false;
-        byHash.set(tx.hash, {
-          signature: tx.hash,
-          timestamp: tx.timestamp ?? null,
-          slot: 0,
-          status: failed ? "failed" : "success",
-          kind:
-            transfers.some(
-              (transfer) =>
-                transfer.source === address || transfer.destination === address,
-            )
-              ? "transfer"
-              : "activity",
-          description: failed
-            ? "Transaction failed"
-            : transfers.length
-              ? "ETH transfer"
-              : "Contract interaction",
-          signers: from ? [from] : [],
-          transfers: failed ? [] : transfers,
-          programs: to ? [to] : [],
-        });
-      }
-      for (const op of history.operations ?? []) {
-        const hash = op.transactionHash;
-        const activity = byHash.get(hash) ?? {
-          signature: hash,
-          timestamp: op.timestamp ?? null,
-          slot: 0,
-          status: "success" as const,
-          kind: "transfer" as const,
-          description: "Token transfer",
-          signers: [],
-          transfers: [],
-          programs: [],
-        };
-        const decimals = Number(op.tokenInfo?.decimals ?? 18);
-        const parsed = parseAmount(
-          op.value,
-          Number.isFinite(decimals) ? decimals : 18,
+  return cached(
+    "eth-history-v2:" + address + ":" + (before ?? "latest"),
+    45,
+    () =>
+      withRpcBudget(async () => {
+        const positions = decodePositions(before);
+        const results = await Promise.allSettled(
+          feeds.map((feed, i) =>
+            positions[i] ? feedPage(address, feed, positions[i]!) : null,
+          ),
         );
-        const mint = op.tokenInfo?.address?.toLowerCase() ?? "";
-        const from = op.from?.toLowerCase();
-        const to = op.to?.toLowerCase();
-        if (from && to && mint && parsed.amount > 0) {
-          activity.transfers.push({
-            source: from,
-            destination: to,
-            mint,
-            amount: parsed.amount,
-            symbol: op.tokenInfo?.symbol || mint.slice(0, 6),
-          });
-          if (activity.status === "success") {
-            activity.kind = "transfer";
-            if (activity.description === "Contract interaction")
-              activity.description = "Token transfer";
+        const rows: Activity[] = [];
+        let progress = false;
+        const failed: string[] = [];
+        for (const [i, result] of results.entries()) {
+          if (result.status === "rejected") {
+            failed.push(feeds[i]);
+            continue;
           }
+          if (!result.value) continue;
+          progress = true;
+          positions[i] = result.value.next;
+          for (const row of result.value.rows)
+            rows.push(indexedActivity(row, feeds[i]));
         }
-        byHash.set(hash, activity);
-      }
-      const activities = [...byHash.values()]
-        .sort((a, b) => (b.timestamp ?? 0) - (a.timestamp ?? 0))
-        .slice(0, PAGE_SIZE);
-      const oldest = activities.at(-1)?.timestamp;
-      return {
-        address,
-        chain: "ethereum",
-        activities,
-        nextCursor:
-          activities.length >= PAGE_SIZE && oldest ? String(oldest) : null,
-        oldestReached: activities.length < PAGE_SIZE,
-        warnings: [],
-      };
-    }),
+        if (!progress)
+          throw new ProviderError(
+            "Ethereum history is temporarily unavailable. Resume to retry the same page.",
+          );
+        const nextCursor = positions.some(Boolean)
+          ? Buffer.from(JSON.stringify(positions)).toString("base64url")
+          : null;
+        return {
+          address,
+          chain: "ethereum" as const,
+          activities: combineActivity([], rows, true),
+          nextCursor,
+          oldestReached: !nextCursor,
+          warnings: failed.length
+            ? ["Ethereum feeds awaiting retry: " + failed.join(", ") + "."]
+            : [],
+        };
+      }),
   );
 }
 
 export async function scanEthereum(address: string): Promise<Scan> {
-  return cached("scan:ethereum:" + address, 45, () =>
+  return cached("scan:ethereum-v2:" + address, 45, () =>
     withRpcBudget(async () => {
       const warnings: string[] = [];
       const [info, history, quotes, wei] = await Promise.all([
-        ethplorer<EthplorerInfo>("/getAddressInfo/" + address),
-        ethereumHistory(address),
+        ethplorer<EthplorerInfo>("/getAddressInfo/" + address).catch(
+          () => null,
+        ),
+        ethereumHistory(address).catch((): HistoryPage => ({
+          address,
+          chain: "ethereum",
+          activities: [],
+          nextCursor: null,
+          oldestReached: false,
+          warnings: ["Ethereum feeds awaiting retry: first page."],
+        })),
         nativePrices(),
         ethBalance(address).catch(() => null),
       ]);
+      if (!info?.ETH && wei === null) warnings.push("ETH balance unavailable.");
+      if (!info?.ETH) warnings.push("Token balances could not be loaded.");
       const raw =
-        wei !== null
-          ? wei.toString()
-          : (info.ETH?.rawBalance ?? "0");
-      if (wei === null)
+        wei !== null ? wei.toString() : (info?.ETH?.rawBalance ?? "0");
+      if (wei === null && info?.ETH)
         warnings.push(
           "ETH balance came from the indexer because the RPC balance read failed.",
         );
       const native = parseAmount(raw, 18);
       const price =
         quotes.ethereum ??
-        (typeof info.ETH?.price?.rate === "number" ? info.ETH.price.rate : null);
+        (typeof info?.ETH?.price?.rate === "number"
+          ? info?.ETH.price.rate
+          : null);
       const assets: Asset[] = [
         {
           mint: "ETH",
@@ -301,7 +283,8 @@ export async function scanEthereum(address: string): Promise<Scan> {
           kind: "native",
         },
       ];
-      for (const row of info.tokens ?? []) {
+      if (wei === null && !info?.ETH) assets.length = 0;
+      for (const row of info?.tokens ?? []) {
         const mint = row.tokenInfo?.address?.toLowerCase();
         if (!mint) continue;
         const decimals = Number(row.tokenInfo?.decimals ?? 18);
@@ -329,8 +312,10 @@ export async function scanEthereum(address: string): Promise<Scan> {
           kind: parsed.amount === 1 && decimals === 0 ? "nft" : "token",
         });
       }
-      if ((info.tokens?.length ?? 0) >= 100)
-        warnings.push("Token balances are limited to the first 100 indexed assets.");
+      if ((info?.tokens?.length ?? 0) >= 100)
+        warnings.push(
+          "Token balances are limited to the first 100 indexed assets.",
+        );
       const missing = assets
         .filter((asset) => asset.kind === "token" && asset.price === null)
         .map((asset) => asset.mint);
@@ -350,12 +335,14 @@ export async function scanEthereum(address: string): Promise<Scan> {
           "Some assets have no market quote. The displayed value totals quoted balances only.",
         );
       warnings.push(...history.warnings);
-      const classifications: Record<string, "service" | "wallet" | "unverified"> =
-        {};
+      const classifications: Record<
+        string,
+        "service" | "wallet" | "unverified"
+      > = {};
       const isContract =
-        Boolean(info.contractInfo) &&
-        typeof info.contractInfo === "object" &&
-        Object.keys(info.contractInfo as object).length > 0;
+        Boolean(info?.contractInfo) &&
+        typeof info?.contractInfo === "object" &&
+        Object.keys(info?.contractInfo as object).length > 0;
       if (isContract) classifications[address] = "service";
       const network = buildNetwork(
         address,
@@ -383,8 +370,8 @@ export async function scanEthereum(address: string): Promise<Scan> {
         mode: "live",
         scannedAt: new Date().toISOString(),
         provider: process.env.ETH_RPC_URL
-          ? "Dedicated Ethereum RPC + Ethplorer"
-          : "Public Ethereum RPC + Ethplorer",
+          ? "Dedicated Ethereum RPC + Ethplorer + Routescan"
+          : "Public Ethereum RPC + Ethplorer + Routescan",
         assets: assets.sort((a, b) => (b.value ?? -1) - (a.value ?? -1)),
         activities: history.activities,
         nodes: network.nodes,
@@ -396,7 +383,7 @@ export async function scanEthereum(address: string): Promise<Scan> {
           assets:
             "Current ETH from RPC when available, plus indexed ERC-20 balances.",
           history:
-            "Up to 20 recent ETH transactions and token transfers per page.",
+            "ETH, internal calls, tokens and NFTs load separately. Earlier transfers can appear anywhere in the list as each search catches up.",
           network:
             "Up to 16 counterparties from native and token transfers. Expansion inspects another address’s recent activity.",
           classifications:

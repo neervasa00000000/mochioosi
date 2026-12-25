@@ -1,12 +1,6 @@
 import "server-only";
 import { rememberAllowedHost, safeFetch } from "./http";
-import {
-  ERC20_SPENDERS,
-  MULTICALL3,
-  NFT_OPERATORS,
-  PERMIT2,
-  spenderName,
-} from "./recover-eth-spenders";
+import { MULTICALL3, PERMIT2, spenderName } from "./recover-eth-spenders";
 import {
   APPROVAL_FOR_ALL_TOPIC,
   APPROVAL_TOPIC,
@@ -20,11 +14,7 @@ import type { RecoverItem } from "./recover-classify";
 import { ethereumRevokeCall, readRevertReason } from "./recover-tx";
 
 const MAX_TOKENS = 80;
-const MAX_CANDIDATES = 280;
 const MULTICALL_BATCH = 40;
-const LOG_SPAN = 1500;
-const LOG_WINDOWS = 8;
-const LOG_PAGES = 4;
 
 type Candidate = HistoryCandidate & {
   symbol?: string;
@@ -108,7 +98,11 @@ function isRevert(error: unknown) {
   return /execution reverted|revert/i.test(message);
 }
 
-export async function simulateEthereumCall(from: string, to: string, data: string) {
+export async function simulateEthereumCall(
+  from: string,
+  to: string,
+  data: string,
+) {
   const custom = process.env.ETH_RPC_URL?.trim();
   if (custom) rememberAllowedHost(custom);
   const endpoints = [
@@ -143,7 +137,10 @@ export async function simulateEthereumCall(from: string, to: string, data: strin
         const detail =
           typeof payload.error.data === "string" ? payload.error.data : "";
         if (isRevert(message) || detail.startsWith("0x08c379a0"))
-          return { ok: false as const, reason: readRevertReason(message, detail) };
+          return {
+            ok: false as const,
+            reason: readRevertReason(message, detail),
+          };
         continue;
       }
       sawProvider = true;
@@ -171,7 +168,8 @@ async function ethplorer<T>(path: string): Promise<T> {
       encodeURIComponent(explorerKey()),
     { timeout: 12_000 },
   );
-  if (!response.ok) throw new Error("The Ethereum indexer could not complete this request.");
+  if (!response.ok)
+    throw new Error("The Ethereum indexer could not complete this request.");
   return (await response.json()) as T;
 }
 
@@ -182,12 +180,16 @@ async function multicall(calls: { to: string; data: string }[]) {
     try {
       const raw = await ethCall(MULTICALL3, encodeAggregate3(batch));
       const decoded = decodeAggregate3(raw);
-      if (decoded.length !== batch.length) throw new Error("Multicall size mismatch.");
+      if (decoded.length !== batch.length)
+        throw new Error("Multicall size mismatch.");
       results.push(...decoded);
     } catch {
       for (const call of batch) {
         try {
-          results.push({ success: true, data: await ethCall(call.to, call.data) });
+          results.push({
+            success: true,
+            data: await ethCall(call.to, call.data),
+          });
         } catch {
           results.push({ success: false, data: "0x" });
         }
@@ -288,64 +290,61 @@ async function heldTokens(address: string, warnings: string[]) {
     }
     if ((info.tokens?.length ?? 0) > MAX_TOKENS)
       warnings.push(
-        "Approval checks used the first " + MAX_TOKENS + " indexed tokens.",
+        "Preview labels use the first " + MAX_TOKENS + " indexed tokens.",
       );
     return tokens;
   } catch {
-    warnings.push(
-      "Held tokens could not be listed, so approval history was the main check.",
-    );
+    warnings.push("Some token names may be unavailable.");
     return [];
   }
 }
 
-async function routescanLogs(
+async function approvalLogs(
   address: string,
   topic0: string,
-  warnings: string[],
-  contract?: string,
+  from: number,
+  to: number,
 ) {
-  const logs: HistoryLog[] = [];
-  for (let page = 1; page <= LOG_PAGES; page++) {
-    const url =
-      "https://api.routescan.io/v2/network/mainnet/evm/1/etherscan/api" +
-      "?module=logs&action=getLogs&fromBlock=0&toBlock=latest" +
-      "&topic0=" +
-      topic0 +
-      "&topic1=" +
-      padAddress(address) +
-      "&topic0_1_opr=and&page=" +
-      page +
-      "&offset=1000" +
-      (contract ? "&address=" + contract : "");
-    const response = await safeFetch(url, {
-      timeout: 15_000,
-      headers: { "User-Agent": "mochioosi/0.1", Accept: "application/json" },
-    });
-    if (!response.ok) throw new Error("Approval history request failed.");
-    const payload = (await response.json()) as {
-      status?: string;
-      message?: string;
-      result?: HistoryLog[] | string;
-    };
-    if (!Array.isArray(payload.result)) {
+  const query = new URLSearchParams({
+    module: "logs",
+    action: "getLogs",
+    fromBlock: String(from),
+    toBlock: String(to),
+    topic0,
+    topic1: padAddress(address),
+    topic0_1_opr: "and",
+    page: "1",
+    offset: "1000",
+  });
+  if (topic0 === PERMIT2_APPROVAL_TOPIC) query.set("address", PERMIT2);
+  const urls = [
+    "https://api.routescan.io/v2/network/mainnet/evm/1/etherscan/api?" + query,
+  ];
+  const key = process.env.ETHERSCAN_API_KEY?.trim();
+  if (key)
+    urls.push(
+      "https://api.etherscan.io/v2/api?chainid=1&" +
+        query +
+        "&apikey=" +
+        encodeURIComponent(key),
+    );
+  for (const url of urls) {
+    try {
+      const response = await safeFetch(url, { timeout: 12000 });
+      if (!response.ok) continue;
+      const payload = await response.json();
       if (
-        page === 1 &&
-        (payload.result == null ||
-          payload.result === "" ||
-          (typeof payload.result === "string" &&
-            /no records|no logs|not found/i.test(payload.result)))
+        Array.isArray(payload.result) &&
+        (payload.status === "1" ||
+          (!payload.result.length &&
+            /no (logs|records) found/i.test(payload.message)))
       )
-        return logs;
-      throw new Error("Approval history was unavailable.");
+        return payload.result as HistoryLog[];
+    } catch {
+      continue;
     }
-    logs.push(...payload.result);
-    if (payload.result.length < 1000) return logs;
   }
-  warnings.push(
-    "Approval history was truncated. Some older permissions may be missing.",
-  );
-  return logs;
+  throw new Error("Approval range unavailable");
 }
 
 async function routescanApprovals(address: string, warnings: string[]) {
@@ -391,89 +390,9 @@ async function routescanApprovals(address: string, warnings: string[]) {
   }
   if (next)
     warnings.push(
-      "The token approval index was truncated. Some older permissions may be missing.",
+      "Quick preview covers the first 300 indexed entries. The block scan checks older permissions.",
     );
   return candidates;
-}
-
-async function etherscanLogs(
-  address: string,
-  topic0: string,
-  warnings: string[],
-) {
-  const key = process.env.ETHERSCAN_API_KEY?.trim();
-  if (!key) return [] as HistoryLog[];
-  rememberAllowedHost("https://api.etherscan.io");
-  const logs: HistoryLog[] = [];
-  for (let page = 1; page <= 5; page++) {
-    const url =
-      "https://api.etherscan.io/v2/api?chainid=1&module=logs&action=getLogs" +
-      "&fromBlock=0&toBlock=latest&topic0=" +
-      topic0 +
-      "&topic1=" +
-      padAddress(address) +
-      "&topic0_1_opr=and&page=" +
-      page +
-      "&offset=1000&apikey=" +
-      encodeURIComponent(key);
-    try {
-      const response = await safeFetch(url, { timeout: 15_000 });
-      if (!response.ok) throw new Error("Etherscan request failed.");
-      const payload = (await response.json()) as {
-        result?: HistoryLog[] | string;
-      };
-      if (!Array.isArray(payload.result)) {
-        if (page === 1)
-          warnings.push(
-            "Etherscan approval history was unavailable, so mochioosi used the other history sources.",
-          );
-        break;
-      }
-      logs.push(...payload.result);
-      if (payload.result.length < 1000) break;
-    } catch {
-      warnings.push(
-        "Etherscan approval history could not be read. The list may be incomplete.",
-      );
-      break;
-    }
-  }
-  return logs;
-}
-
-async function recentLogs(address: string, warnings: string[]) {
-  const latestHex = (await ethRpc("eth_blockNumber", [])) as string;
-  const latest = Number.parseInt(latestHex, 16);
-  const ownerTopic = padAddress(address);
-  const logs: HistoryLog[] = [];
-  for (let index = 0; index < LOG_WINDOWS; index++) {
-    const toBlock = latest - index * LOG_SPAN;
-    const fromBlock = Math.max(0, toBlock - LOG_SPAN + 1);
-    if (toBlock < 0) break;
-    try {
-      const erc20 = (await ethRpc("eth_getLogs", [
-        {
-          fromBlock: "0x" + fromBlock.toString(16),
-          toBlock: "0x" + toBlock.toString(16),
-          topics: [APPROVAL_TOPIC, ownerTopic],
-        },
-      ])) as HistoryLog[];
-      const operators = (await ethRpc("eth_getLogs", [
-        {
-          fromBlock: "0x" + fromBlock.toString(16),
-          toBlock: "0x" + toBlock.toString(16),
-          topics: [APPROVAL_FOR_ALL_TOPIC, ownerTopic],
-        },
-      ])) as HistoryLog[];
-      logs.push(...(erc20 ?? []), ...(operators ?? []));
-    } catch {
-      warnings.push(
-        "Some recent Ethereum approval history could not be read. The list may be incomplete.",
-      );
-      break;
-    }
-  }
-  return logs;
 }
 
 function addCandidate(map: Map<string, Candidate>, candidate: Candidate) {
@@ -503,37 +422,14 @@ export async function ethereumApprovals(address: string, warnings: string[]) {
   const tokenMeta = new Map(tokens.map((token) => [token.mint, token]));
   const candidates = new Map<string, Candidate>();
 
-  const historyResults = await Promise.allSettled([
-    routescanLogs(owner, APPROVAL_TOPIC, warnings),
-    routescanLogs(owner, APPROVAL_FOR_ALL_TOPIC, warnings),
-    routescanLogs(owner, PERMIT2_APPROVAL_TOPIC, warnings, PERMIT2),
-    routescanApprovals(owner, warnings),
-  ]);
-  const historyReady = historyResults.some((result) => result.status === "fulfilled");
-  if (!historyReady) {
-    warnings.push(
-      "Full approval history could not be read. Recent permissions and held tokens were checked instead.",
-    );
-  } else if (historyResults.some((result) => result.status === "rejected")) {
-    warnings.push(
-      "Part of the approval history could not be read. The list may be incomplete.",
-    );
-  }
-
-  const approvals =
-    historyResults[0].status === "fulfilled" ? historyResults[0].value : [];
-  const operators =
-    historyResults[1].status === "fulfilled" ? historyResults[1].value : [];
-  const permit2 =
-    historyResults[2].status === "fulfilled" ? historyResults[2].value : [];
-  const indexed =
-    historyResults[3].status === "fulfilled" ? historyResults[3].value : [];
-  const historyCandidates: Candidate[] = [
-    ...candidatesFromLogs(approvals, "approval"),
-    ...candidatesFromLogs(operators, "operator"),
-    ...candidatesFromLogs(permit2, "permit2"),
-    ...indexed,
-  ];
+  const historyCandidates = await routescanApprovals(owner, warnings).catch(
+    () => {
+      warnings.push(
+        "The initial approval index is unavailable. Check the block scan below for permissions.",
+      );
+      return [];
+    },
+  );
   for (const candidate of historyCandidates) {
     const meta = tokenMeta.get(candidate.token);
     addCandidate(candidates, {
@@ -543,73 +439,80 @@ export async function ethereumApprovals(address: string, warnings: string[]) {
     });
   }
 
-  if (!historyReady) {
-    for (const token of tokens) {
-      if (token.decimals === 0) {
-        for (const operator of NFT_OPERATORS) {
-          addCandidate(candidates, {
-            token: token.mint,
-            spender: operator.address,
-            kind: "operator",
-            symbol: token.symbol,
-            name: token.name,
-          });
-        }
-      } else {
-        for (const spender of ERC20_SPENDERS) {
-          addCandidate(candidates, {
-            token: token.mint,
-            spender: spender.address,
-            kind: "approval",
-            symbol: token.symbol,
-            name: token.name,
-          });
-          if (spender.address !== PERMIT2) {
-            addCandidate(candidates, {
-              token: token.mint,
-              spender: spender.address,
-              kind: "permit2",
-              symbol: token.symbol,
-              name: token.name,
-            });
-          }
-        }
-      }
+  return verifyApprovals(owner, [...candidates.values()], warnings);
+}
+
+export async function approvalPage(owner: string, end: string) {
+  const to =
+    end === "latest"
+      ? Number(await ethRpc("eth_blockNumber", []))
+      : Number(end);
+  if (!Number.isSafeInteger(to) || to < 0 || (end === "latest" && !to))
+    throw new Error("Invalid block");
+  let from = Math.max(0, to - 99999);
+  while (true) {
+    const logs = await Promise.all(
+      [APPROVAL_TOPIC, APPROVAL_FOR_ALL_TOPIC, PERMIT2_APPROVAL_TOPIC].map(
+        (topic) => approvalLogs(owner, topic, from, to),
+      ),
+    );
+    if (logs.some((rows) => rows.length >= 1000)) {
+      if (from === to) throw new Error("Too many events in this block");
+      from = Math.ceil((from + to) / 2);
+      continue;
     }
-    const history = [
-      ...(await recentLogs(owner, warnings)),
-      ...(await etherscanLogs(owner, APPROVAL_TOPIC, warnings)),
-      ...(await etherscanLogs(owner, APPROVAL_FOR_ALL_TOPIC, warnings)),
+    const candidates = [
+      ...candidatesFromLogs(logs[0], "approval"),
+      ...candidatesFromLogs(logs[1], "operator"),
+      ...candidatesFromLogs(logs[2], "permit2"),
     ];
-    const approvalLogs = history.filter(
-      (log) => (log.topics?.[0] || "").toLowerCase() === APPROVAL_TOPIC,
-    );
-    const operatorLogs = history.filter(
-      (log) => (log.topics?.[0] || "").toLowerCase() === APPROVAL_FOR_ALL_TOPIC,
-    );
-    for (const candidate of [
-      ...candidatesFromLogs(approvalLogs, "approval"),
-      ...candidatesFromLogs(operatorLogs, "operator"),
-    ]) {
-      const meta = tokenMeta.get(candidate.token);
-      addCandidate(candidates, {
-        ...candidate,
-        symbol: meta?.symbol,
-        name: meta?.name,
-      });
+    if (candidates.length > 40 && from < to) {
+      from = Math.ceil((from + to) / 2);
+      continue;
     }
+    const warnings: string[] = [];
+    const items = await verifyApprovals(owner, candidates, warnings);
+    return {
+      items,
+      warnings,
+      nextBlock: from === 0 ? null : from - 1,
+      from,
+      to,
+    };
   }
+}
 
-  let list = [...candidates.values()];
-  if (list.length > MAX_CANDIDATES) {
-    list = list.slice(0, MAX_CANDIDATES);
-    warnings.push(
-      "Approval checks stopped after " +
-        MAX_CANDIDATES +
-        " permissions. Refresh to continue from the confirmed list.",
-    );
+export async function recheckApprovals(owner: string, ids: string[]) {
+  const candidates: Candidate[] = [];
+  for (const id of new Set(ids)) {
+    if (typeof id !== "string" || id.length > 180) continue;
+    const match =
+      /^(approval|operator|permit2|nft):(0x[0-9a-f]{40}):(0x[0-9a-f]{40})(?::([0-9]{1,78}))?$/.exec(
+        id,
+      );
+    if (!match) continue;
+    const [, kind, token, spender, tokenId] = match;
+    if (
+      (kind === "nft") !== Boolean(tokenId) ||
+      (tokenId && BigInt(tokenId) >= 2n ** 256n)
+    )
+      continue;
+    candidates.push({
+      kind: kind as Candidate["kind"],
+      token,
+      spender,
+      tokenId,
+    });
   }
+  return verifyApprovals(owner, candidates, [], true);
+}
 
+async function verifyApprovals(
+  owner: string,
+  list: Candidate[],
+  warnings: string[],
+  prepare = false,
+) {
   const calls = list.flatMap((candidate) => {
     if (candidate.kind === "operator")
       return [operatorCall(candidate.token, owner, candidate.spender)];
@@ -642,7 +545,13 @@ export async function ethereumApprovals(address: string, warnings: string[]) {
       )
         continue;
       items.push({
-        id: "nft:" + candidate.token + ":" + candidate.tokenId,
+        id:
+          "nft:" +
+          candidate.token +
+          ":" +
+          candidate.spender +
+          ":" +
+          candidate.tokenId,
         kind: "operator",
         account: candidate.token,
         mint: candidate.token,
@@ -728,9 +637,12 @@ export async function ethereumApprovals(address: string, warnings: string[]) {
       });
     }
   }
+  if (prepare) return items;
   const missing = [
     ...new Set(
-      items.filter((item) => !item.symbol && item.mint).map((item) => item.mint as string),
+      items
+        .filter((item) => !item.symbol && item.mint)
+        .map((item) => item.mint as string),
     ),
   ].slice(0, 20);
   for (const mint of missing) {

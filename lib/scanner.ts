@@ -1,5 +1,5 @@
 import "server-only";
-import { waitForRetry } from "./budget";
+import { budgetAborted, waitForRetry } from "./budget";
 import {
   rpc,
   providerName,
@@ -217,11 +217,22 @@ async function assetsFor(address: string, warnings: string[]) {
   };
 }
 
-async function signaturesFor(address: string, before?: string, limit = PAGE_SIZE) {
-  return rpc<SignatureRow[]>("getSignaturesForAddress", [
-    address,
-    { limit, before, commitment: "confirmed" },
-  ]);
+async function signaturesFor(
+  address: string,
+  before?: string,
+  limit = PAGE_SIZE,
+) {
+  const read = () =>
+    rpc<SignatureRow[]>("getSignaturesForAddress", [
+      address,
+      { limit, before, commitment: "confirmed" },
+    ]);
+  try {
+    return await read();
+  } catch (error) {
+    if (!(await waitForRetry(1000))) throw error;
+    return read();
+  }
 }
 
 async function loadTransaction(signature: string) {
@@ -253,44 +264,29 @@ async function loadTransaction(signature: string) {
 export async function historyFor(
   address: string,
   before?: string,
+  account?: string,
 ): Promise<HistoryPage> {
   const chain = detectChain(address);
   const normalized = chain ? normalizeAddress(address, chain) : address;
   if (chain === "bitcoin") return bitcoinHistory(normalized, before);
   if (chain === "ethereum") return ethereumHistory(normalized, before);
-  return solanaHistory(normalized, before);
+  return solanaHistory(normalized, before, account);
 }
 
 async function solanaHistory(
   address: string,
   before?: string,
-  extraAccounts: string[] = [],
+  account = address,
 ): Promise<HistoryPage> {
   return cached(
-    "history:" + address + ":" + (before ?? "latest") + ":" + extraAccounts.length,
+    "history-v2:" + address + ":" + (before ?? "latest") + ":" + account,
     45,
     () =>
       withRpcBudget(async () => {
-        const rows = await signaturesFor(address, before);
-        const page = [...rows];
-        if (!before && extraAccounts.length) {
-          const extras = await mapPool(
-            extraAccounts.slice(0, 6),
-            3,
-            (account) => signaturesFor(account, undefined, 12).catch(() => []),
-          );
-          const seen = new Set(page.map((row) => row.signature));
-          for (const group of extras) {
-            for (const row of group) {
-              if (!seen.has(row.signature)) {
-                seen.add(row.signature);
-                page.push(row);
-              }
-            }
-          }
-          page.sort((a, b) => (b.slot || 0) - (a.slot || 0));
-        }
-        const inspected = page.slice(0, PAGE_SIZE + 8);
+        const rows = await signaturesFor(account, before);
+        if (!Array.isArray(rows) || rows.some((row) => !row.signature))
+          throw new ProviderError("Solana returned an invalid signature page.");
+        const inspected = rows;
         let unavailable = 0;
         const activities = await mapPool(
           inspected,
@@ -330,12 +326,24 @@ async function solanaHistory(
             }
           },
         );
+        // Keep signatures that outlasted the request budget for the next request.
+        if (budgetAborted()) {
+          while (activities.at(-1)?.status === "unavailable") {
+            rows.pop();
+            activities.pop();
+            unavailable--;
+          }
+          if (!activities.length)
+            throw new ProviderError(
+              "Solana history timed out. Resume to retry this page.",
+            );
+        }
         return {
           address,
           chain: "solana" as const,
           activities,
-          nextCursor: rows.length >= PAGE_SIZE ? rows.at(-1)!.signature : null,
-          oldestReached: rows.length < PAGE_SIZE,
+          nextCursor: rows.length ? rows.at(-1)!.signature : null,
+          oldestReached: rows.length === 0,
           warnings: unavailable
             ? [
                 unavailable +
@@ -344,7 +352,8 @@ async function solanaHistory(
             : [],
         };
       }),
-    (page) => page.activities.every((activity) => activity.status !== "unavailable"),
+    (page) =>
+      page.activities.every((activity) => activity.status !== "unavailable"),
   );
 }
 
@@ -386,91 +395,88 @@ export async function scanWallet(address: string): Promise<Scan> {
   const existing = pending.get(normalized);
   if (existing) return existing;
   const promise = cached(
-    "scan:" + normalized,
+    "scan-v2:" + normalized,
     45,
     () =>
       withRpcBudget(async () => {
-      const warnings: string[] = [];
-      const assetResult = await assetsFor(normalized, warnings);
-      let history: HistoryPage;
-      try {
-        history = await solanaHistory(
-          normalized,
-          undefined,
-          assetResult.tokenAccounts,
+        const warnings: string[] = [];
+        const assetResult = await assetsFor(normalized, warnings);
+        let history: HistoryPage;
+        try {
+          history = await solanaHistory(normalized);
+        } catch {
+          history = {
+            address: normalized,
+            chain: "solana",
+            activities: [],
+            nextCursor: null,
+            oldestReached: false,
+            warnings: [
+              "Transaction history is unavailable. Wallet discovery is incomplete.",
+            ],
+          };
+        }
+        warnings.push(...history.warnings);
+        const candidates = buildNetwork(normalized, history.activities);
+        const roles = await classify(
+          candidates.nodes.map((n) => n.address),
+          warnings,
         );
-      } catch {
-        history = {
+        const network = buildNetwork(
+          normalized,
+          history.activities,
+          roles,
+          false,
+          CHAINS.solana.nativeMint,
+          CHAINS.solana.dust,
+        );
+        if (roles[normalized] === "service") {
+          network.nodes[0].label = "Starting service / program account";
+          warnings.push(
+            "The starting address is executable or owned by a program. It may be a token account, pool or program rather than a wallet.",
+          );
+        }
+        if (network.dustExcluded)
+          warnings.push(
+            network.dustExcluded +
+              " native transfers below 0.00001 SOL excluded from discovery as possible dust.",
+          );
+        const scan: Scan = {
+          tokenAccounts: [...new Set(assetResult.tokenAccounts)],
           address: normalized,
           chain: "solana",
-          activities: [],
-          nextCursor: null,
-          oldestReached: false,
-          warnings: [
-            "Transaction history is unavailable. Wallet discovery is incomplete.",
-          ],
+          nativeSymbol: "SOL",
+          mode: "live",
+          scannedAt: new Date().toISOString(),
+          provider: providerName(),
+          assets: assetResult.assets,
+          activities: history.activities,
+          nodes: network.nodes,
+          edges: network.edges,
+          nextCursor: history.nextCursor,
+          oldestReached: history.oldestReached,
+          warnings,
+          completeness: {
+            assets: process.env.HELIUS_API_KEY
+              ? "Current native/token balances and up to 2,000 DAS assets."
+              : "Current SOL, SPL and Token-2022 accounts. Compressed NFTs need Helius.",
+            history:
+              "Wallet signatures and currently visible token accounts are paged separately. Closed accounts and records missing from the RPC archive may be absent.",
+            network:
+              "Up to 16 counterparties per scan. Expansion inspects another address’s recent activity.",
+            classifications:
+              "Executable and non-system-owned accounts are flagged. Exchange deposit wallets and pools can remain unlabelled.",
+          },
         };
-      }
-      warnings.push(...history.warnings);
-      const candidates = buildNetwork(normalized, history.activities);
-      const roles = await classify(
-        candidates.nodes.map((n) => n.address),
-        warnings,
-      );
-      const network = buildNetwork(
-        normalized,
-        history.activities,
-        roles,
-        false,
-        CHAINS.solana.nativeMint,
-        CHAINS.solana.dust,
-      );
-      if (roles[normalized] === "service") {
-        network.nodes[0].label = "Starting service / program account";
-        warnings.push(
-          "The starting address is executable or owned by a program. It may be a token account, pool or program rather than a wallet.",
-        );
-      }
-      if (network.dustExcluded)
-        warnings.push(
-          network.dustExcluded +
-            " native transfers below 0.00001 SOL excluded from discovery as possible dust.",
-        );
-      const scan: Scan = {
-        address: normalized,
-        chain: "solana",
-        nativeSymbol: "SOL",
-        mode: "live",
-        scannedAt: new Date().toISOString(),
-        provider: providerName(),
-        assets: assetResult.assets,
-        activities: history.activities,
-        nodes: network.nodes,
-        edges: network.edges,
-        nextCursor: history.nextCursor,
-        oldestReached: history.oldestReached,
-        warnings,
-        completeness: {
-          assets: process.env.HELIUS_API_KEY
-            ? "Current native/token balances and up to 2,000 DAS assets."
-            : "Current SOL, SPL and Token-2022 accounts. Compressed NFTs need Helius.",
-          history:
-            "Up to 20 recent signatures per page, including token-account history when those accounts are visible.",
-          network:
-            "Up to 16 counterparties per scan. Expansion inspects another address’s recent activity.",
-          classifications:
-            "Executable and non-system-owned accounts are flagged. Exchange deposit wallets and pools can remain unlabelled.",
-        },
-      };
-      try {
-        await saveScan(scan);
-      } catch {
-        scan.warnings.push(
-          "The scan loaded, but its optional database snapshot could not be saved.",
-        );
-      }
-      return scan;
-    }),
+        try {
+          await saveScan(scan);
+        } catch {
+          scan.warnings.push(
+            "The scan loaded, but its optional database snapshot could not be saved.",
+          );
+        }
+        return scan;
+      }),
     (scan) =>
       scan.activities.every((activity) => activity.status !== "unavailable"),
   );

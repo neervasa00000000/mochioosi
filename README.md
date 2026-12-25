@@ -2,7 +2,7 @@
 
 Made by neervasa00000000.
 
-A multi-chain investigation app. Enter a Solana, Bitcoin, or Ethereum address, inspect current balances and recent activity, then select or expand connected addresses to see the evidence.
+A multi-chain investigation app. Enter a Solana, Bitcoin, or Ethereum address, inspect current balances and historical activity, then select or expand connected addresses to see the evidence.
 
 ## Run locally
 
@@ -16,21 +16,21 @@ Open http://127.0.0.1:3100.
 
 The workspace starts empty. Enter a public Solana, Bitcoin, or Ethereum address to run a live scan. Provider keys stay on the server. Recovery actions stay unsigned until you connect the matching wallet.
 
-Set HELIUS_API_KEY for Helius RPC and DAS metadata, including compressed NFTs. Alternatively use SOLANA_RPC_URL for native RPC. Without either, the scanner uses the rate-limited public mainnet endpoint, including versioned transactions, and reports provider failures. Ethereum scans use a public RPC plus Ethplorer, and BITCOIN_API_URL, ETH_RPC_URL or ETHPLORER_API_KEY can point at dedicated providers. DexScreener and CoinGecko supply market estimates. Unquoted assets and NFTs remain unpriced.
+Set HELIUS_API_KEY for Helius RPC and DAS metadata, including compressed NFTs. Alternatively use SOLANA_RPC_URL for native RPC. Without either, the scanner uses the rate-limited public mainnet endpoint, including versioned transactions, and reports provider failures. Ethereum scans use a public RPC plus Ethplorer and Routescan, and BITCOIN_API_URL, ETH_RPC_URL or ETHPLORER_API_KEY can point at dedicated providers. DexScreener and CoinGecko supply market estimates. Unquoted assets and NFTs remain unpriced.
 
 ## Included
 
 - Native SOL, SPL Token and Token-2022 balances, with optional Helius NFT metadata.
 - Bitcoin UTXO balances and input/output counterparties.
 - Ethereum ETH, ERC-20 and NFT balances, with native and token-transfer history.
-- Twenty recent transactions per history page. Load older pages to inspect more. Solana scans also inspect visible token-account history.
+- Automatic history backfill while the page stays open. Pause and resume at the current cursor. Bitcoin checks the confirmed count against the initial summary. Solana follows separate cursors for the wallet and each currently visible token account. Ethereum follows independent block positions for transactions, internal calls, ERC-20, ERC-721 and ERC-1155 transfers. The Activity table displays 100 rows at a time.
 - System and parsed token transfers, including inner instructions. Token account owners are resolved from transaction balance metadata.
 - Swap classification when a parsed swap instruction or recognized swap/route log accompanies wallet transfers.
 - Directed network, signature links, repeated and reciprocal transfer evidence, shared signers, and shared observed senders after expanding a counterparty.
 - Filtering for executable/program-owned accounts and native transfers below 0.00001 SOL.
 - Up to 16 counterparties per scan and up to 48 graph nodes after expansion.
 - Browser-local saved addresses and JSON export.
-- Recover tools for empty Solana token-account rent, extra rent above the live minimum, wrapped SOL, Pump.fun cashback, token delegates, idle stake, optional token and NFT burns, and Ethereum token, NFT, and Permit2 approvals. mochioosi never takes a private key or a service fee; the connected wallet signs each action. Ethereum approval checks read full approval history, confirm each permission on-chain, and include held tokens plus common spenders. Optional `ETHERSCAN_API_KEY` is a backup history source.
+- Recover tools for empty Solana token-account rent, extra rent above the live minimum, wrapped SOL, Pump.fun cashback, token delegates, idle stake, optional token and NFT burns, and Ethereum token, NFT, and Permit2 approvals. mochioosi never takes a private key or a service fee; the connected wallet signs each action. Opening Revoke approvals starts an indexed preview and a separate backward scan of approval logs in ranges of up to 100,000 blocks. The app checks current permissions on-chain and shows failed ranges or missing checks. Optional `ETHERSCAN_API_KEY` is a backup history source.
 - Optional Redis cache and PostgreSQL scan snapshots.
 - An explicit coverage panel and partial-result notices.
 
@@ -44,7 +44,7 @@ Set REDIS_URL to use shared TTL caching. Without Redis the app uses a bounded pr
 
 Connections describe observable activity. Shared funding, fee sponsors, exchange deposit accounts, pools, dust and normal payments can produce misleading patterns. System ownership identifies the account program. Common beneficial ownership needs independent evidence.
 
-An earliest observed transaction belongs to the inspected page. Initial wallet funding requires a complete historical backfill and archival provider support. Token transfers that reference only token accounts may be absent from address-based history. Unresolved token owners and failed transactions contribute no transfer evidence. Swap recognition covers parsed instructions and named logs.
+The oldest observed date can change during backfill. The end of provider records does not establish wallet creation. Public providers may prune records, omit events or rate limit requests. Closing or reloading the page ends the current scan. JSON exports include the records loaded so far. Database snapshots cover the initial response. Token transfers that reference only token accounts may be absent from address-based history. Unresolved token owners and failed transactions contribute no transfer evidence. Swap recognition covers parsed instructions and named logs.
 
 This implementation flags program-owned accounts. Comprehensive exchange/pool labels need a maintained attribution source. Native SOL dust is filtered by a documented heuristic. Token spam detection remains limited.
 

@@ -32,6 +32,12 @@ import { addressError, detectChain, validAddress } from "@/lib/address";
 import { CHAINS, explorerAddressUrl, explorerTxUrl } from "@/lib/chains";
 import { quantity, relativeTime, short, usd } from "@/lib/format";
 import type { Activity, HistoryPage, Scan } from "@/lib/types";
+import {
+  advanceAccount,
+  checkPage,
+  combineActivity,
+  historyDate,
+} from "@/lib/history";
 import { Brand, Coin } from "./marks";
 import { exampleScan } from "@/lib/example";
 import { RecoverPanel } from "./recover";
@@ -61,7 +67,11 @@ export function Atlas() {
   const [showServices, setShowServices] = useState(false);
   const [loading, setLoading] = useState(false);
   const [expanding, setExpanding] = useState(false);
-  const [paging, setPaging] = useState(false);
+  const [openedRecovery, setOpenedRecovery] = useState(false);
+  const [paused, setPaused] = useState(false);
+  const [historyError, setHistoryError] = useState("");
+  const [requestedOffset, setOffset] = useState(0);
+  const visited = useRef(new Set<string>());
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [dialog, setDialog] = useState<"help" | "saved" | null>(null);
@@ -78,8 +88,9 @@ export function Atlas() {
   const pressedOutsideRef = useRef(false);
 
   const [acting, setActing] = useState(false);
-  const busy = loading || expanding || paging || acting;
+  const busy = loading || expanding || acting;
   function changeView(view: Tab) {
+    if (view === "recover") setOpenedRecovery(true);
     setTab(view);
     setError("");
     window.scrollTo(0, 0);
@@ -174,7 +185,12 @@ export function Atlas() {
   }
 
   function openScan(result: Scan) {
-    setScan(result);
+    visited.current.clear();
+    setOpenedRecovery(false);
+    setPaused(false);
+    setHistoryError("");
+    setOffset(0);
+    setScan(advanceAccount(result));
     setSelected(result.address);
     setExpandedAddresses([]);
     setActivityFilter("all");
@@ -276,6 +292,7 @@ export function Atlas() {
         );
         return {
           ...previous,
+          edges,
           nodes: sharedFunderEvidence(nodes, edges),
           warnings: [
             ...new Set([
@@ -294,71 +311,112 @@ export function Atlas() {
     }
   }
 
-  async function loadMore() {
-    if (!scan?.nextCursor || busy) return;
-    const current = scan;
-    setPaging(true);
-    setError("");
-    try {
-      const page = await request<HistoryPage>(
-        "/api/transactions?address=" +
-          current.address +
-          "&before=" +
-          current.nextCursor,
-      );
-      setScan((previous) => {
-        if (!previous) return previous;
-        const activities = [
-          ...new Map(
-            [...previous.activities, ...page.activities].map((item) => [
-              item.signature,
-              item,
-            ]),
-          ).values(),
-        ];
-        const roles = Object.fromEntries(
-          previous.nodes
-            .filter((item) => item.role !== "origin")
-            .map((item) => [item.address, item.role]),
-        ) as Record<string, "wallet" | "service" | "unverified">;
-        const chain = CHAINS[previous.chain];
-        const network = buildNetwork(
-          previous.address,
-          activities,
-          roles,
-          false,
-          chain.nativeMint,
-          chain.dust,
+  useEffect(() => {
+    if (!scan || scan.mode !== "live" || scan.oldestReached || paused || busy)
+      return;
+    const abort = new AbortController();
+    const query = new URLSearchParams({ address: scan.address });
+    if (scan.nextCursor) query.set("before", scan.nextCursor);
+    if (scan.historyAccount) query.set("account", scan.historyAccount);
+    let attempts = 0;
+    let timer = setTimeout(
+      next,
+      openedRecovery && scan.chain === "ethereum" ? 4600 : 2300,
+    );
+    async function next() {
+      if (!scan) return;
+      try {
+        const page = await request<HistoryPage>(
+          "/api/transactions?" + query,
+          abort.signal,
         );
-        const existingNodes = new Map(
-          previous.nodes.map((item) => [item.address, item]),
+        if (abort.signal.aborted) return;
+        checkPage(page, scan.address, scan.nextCursor, visited.current);
+        if (scan.nextCursor) visited.current.add(scan.nextCursor);
+        if (page.oldestReached) visited.current.clear();
+        setScan((previous) => {
+          if (previous !== scan) return previous;
+          const activities = combineActivity(
+            previous.activities,
+            page.activities,
+            previous.chain === "ethereum",
+          );
+          const roles = Object.fromEntries(
+            previous.nodes
+              .filter((item) => item.role !== "origin")
+              .map((item) => [item.address, item.role]),
+          ) as Record<string, "wallet" | "service" | "unverified">;
+          const chain = CHAINS[previous.chain];
+          const network = buildNetwork(
+            previous.address,
+            activities,
+            roles,
+            false,
+            chain.nativeMint,
+            chain.dust,
+          );
+          const extraNodes = expandedAddresses.length ? previous.nodes : [];
+          const extraEdges = expandedAddresses.length ? previous.edges : [];
+
+          const nodes = [
+            ...network.nodes,
+            ...extraNodes.filter(
+              (n) => !network.nodes.some((peer) => peer.address === n.address),
+            ),
+          ].slice(0, 48);
+          const visible = new Set(nodes.map((n) => n.address));
+          const edges = [
+            ...new Map(
+              [...extraEdges, ...network.edges].map((e) => [e.id, e]),
+            ).values(),
+          ].filter(
+            (edge) => visible.has(edge.source) && visible.has(edge.target),
+          );
+          const warnings = previous.warnings.filter(
+            (w) =>
+              !w.startsWith("Ethereum feeds awaiting retry") &&
+              !w.startsWith("Transaction history is unavailable") &&
+              !w.includes("transaction(s) have unavailable"),
+          );
+          return advanceAccount({
+            ...previous,
+            activities,
+            nodes: extraNodes.length
+              ? sharedFunderEvidence(nodes, edges)
+              : nodes,
+            edges,
+            nextCursor: page.nextCursor,
+            oldestReached: page.oldestReached,
+            warnings: [
+              ...new Set([
+                ...warnings,
+                ...page.warnings.filter(
+                  (w) => !w.includes("transaction(s) have unavailable"),
+                ),
+              ]),
+            ],
+          });
+        });
+      } catch (cause) {
+        if (abort.signal.aborted) return;
+        if (++attempts < 3) {
+          timer = setTimeout(next, attempts * 5500);
+          return;
+        }
+        setHistoryError(
+          cause instanceof Error ? cause.message : "Provider unavailable.",
         );
-        for (const item of network.nodes) existingNodes.set(item.address, item);
-        const existingEdges = new Map(
-          previous.edges.map((item) => [item.id, item]),
-        );
-        for (const edge of network.edges) existingEdges.set(edge.id, edge);
-        return {
-          ...previous,
-          activities,
-          nodes: [...existingNodes.values()],
-          edges: [...existingEdges.values()],
-          nextCursor: page.nextCursor,
-          oldestReached: page.oldestReached,
-          warnings: [...new Set([...previous.warnings, ...page.warnings])],
-        };
-      });
-    } catch (cause) {
-      setError(
-        cause instanceof Error ? cause.message : "History could not load.",
-      );
-    } finally {
-      setPaging(false);
+        setPaused(true);
+      }
     }
-  }
+    return () => {
+      abort.abort();
+      clearTimeout(timer);
+    };
+  }, [scan, busy, paused, expandedAddresses, openedRecovery]);
 
   function reset() {
-    if (expanding || paging) return;
+    if (expanding) return;
     controller.current?.abort();
     setLoading(false);
     window.scrollTo(0, 0);
@@ -469,6 +527,64 @@ export function Atlas() {
     selectedSignatures.has(item.signature),
   );
 
+  const oldest = scan?.activities.findLast((row) => row.timestamp)?.timestamp;
+  const missing =
+    scan?.activities.filter((row) => row.status === "unavailable").length ?? 0;
+  const mismatch =
+    scan?.oldestReached &&
+    scan.expectedConfirmed !== undefined &&
+    scan.expectedConfirmed !==
+      scan.activities.filter((row) => row.slot > 0).length;
+  const historyState = scan?.oldestReached
+    ? missing ||
+      mismatch ||
+      scan.warnings.some((w) => w.includes("accounts could not be loaded"))
+      ? "Partial history"
+      : "End of provider records"
+    : paused || busy
+      ? "History paused"
+      : "Scanning older history";
+  const lastOffset = Math.max(
+    0,
+    Math.floor((filteredActivities.length - 1) / 100) * 100,
+  );
+  const offset = Math.min(requestedOffset, lastOffset);
+  const pagination = lastOffset > 0 && (
+    <div className="history-pages">
+      <button
+        className="secondary-button"
+        disabled={!offset}
+        onClick={() => setOffset(0)}
+      >
+        Newest
+      </button>
+      <button
+        className="secondary-button"
+        disabled={!offset}
+        onClick={() => setOffset(offset - 100)}
+      >
+        Newer
+      </button>
+      <span>
+        {offset + 1}–{Math.min(offset + 100, filteredActivities.length)} of{" "}
+        {filteredActivities.length}
+      </span>
+      <button
+        className="secondary-button"
+        disabled={offset >= lastOffset}
+        onClick={() => setOffset(offset + 100)}
+      >
+        Older
+      </button>
+      <button
+        className="secondary-button"
+        disabled={offset >= lastOffset}
+        onClick={() => setOffset(lastOffset)}
+      >
+        Oldest
+      </button>
+    </div>
+  );
   const detectedChain = detectChain(input);
   const chainInfo = CHAINS[scan?.chain ?? detectedChain ?? "solana"];
   const example = scan?.mode === "example";
@@ -516,7 +632,7 @@ export function Atlas() {
         <button
           className="wordmark"
           onClick={reset}
-          disabled={paging || expanding || acting}
+          disabled={expanding || acting}
           aria-label="mochioosi home"
         >
           <Brand />
@@ -719,14 +835,51 @@ export function Atlas() {
               </div>
             </header>
 
-            {(tab === "network" || tab === "overview" || tab === "activity") &&
-              scan.activities.some((item) => item.status === "unavailable") && (
-                <p role="status" className="canvas-banner loading">
-                  <Info size={16} />
-                  Some transaction details are unavailable. The connection graph
-                  may be incomplete.
-                </p>
-              )}
+            {!example && (
+              <section className="history-progress">
+                <div role="status">
+                  <strong>
+                    {!scan.oldestReached && !paused && !busy && (
+                      <LoaderCircle size={15} className="spin" />
+                    )}
+                    {historyState}
+                  </strong>
+                  <span>
+                    {inspected.toLocaleString()} transactions
+                    {oldest ? " · Oldest found " + historyDate(oldest) : ""}
+                    {scan.historyAccount
+                      ? " · Checking token accounts (" +
+                        ((scan.tokenAccounts?.length ?? 0) + 1) +
+                        " left)"
+                      : ""}
+                  </span>
+                  {missing > 0 && (
+                    <span>
+                      Details unavailable for {missing}{" "}
+                      {missing === 1 ? "transaction" : "transactions"}
+                    </span>
+                  )}
+                  {mismatch && (
+                    <span>
+                      Confirmed count differs from the Bitcoin index. Rescan to
+                      check again.
+                    </span>
+                  )}
+                  {historyError && <span>{historyError}</span>}
+                </div>
+                {!scan.oldestReached && (
+                  <button
+                    className="secondary-button"
+                    onClick={() => {
+                      setHistoryError("");
+                      setPaused(!paused);
+                    }}
+                  >
+                    {paused ? "Resume history" : "Pause history"}
+                  </button>
+                )}
+              </section>
+            )}
             <nav className="views" aria-label="Wallet views">
               {tabs.map(([id, label, Icon]) => (
                 <button
@@ -765,11 +918,7 @@ export function Atlas() {
                     <span className="kpi-label">Transactions</span>
                     <strong className="mono">{inspected}</strong>
                     <span className="kpi-sub">
-                      {scan.nextCursor
-                        ? "Older pages available"
-                        : scan.oldestReached
-                          ? "End of history"
-                          : "Recent activity only"}
+                      {example ? "Example data" : historyState}
                     </span>
                   </div>
                 </section>
@@ -1329,8 +1478,8 @@ export function Atlas() {
                   </div>
                   {shownNodes.length <= 1 && (
                     <p className="empty-message">
-                      No counterparties in these transactions. Load older pages
-                      in Activity to inspect an earlier period.
+                      No counterparties in these transactions. Check Activity
+                      for history coverage.
                     </p>
                   )}
                 </section>
@@ -1450,7 +1599,7 @@ export function Atlas() {
                 <div className="panel-heading">
                   <div>
                     <h2>Activity</h2>
-                    <p>Transfers and swaps from the inspected pages.</p>
+                    <p>{scan.completeness.history}</p>
                   </div>
                   <div
                     className="filter-pills"
@@ -1474,15 +1623,19 @@ export function Atlas() {
                           (activityFilter === value ? " active" : "")
                         }
                         aria-pressed={activityFilter === value}
-                        onClick={() => setActivityFilter(value)}
+                        onClick={() => {
+                          setActivityFilter(value);
+                          setOffset(0);
+                        }}
                       >
                         {label}
                       </button>
                     ))}
                   </div>
                 </div>
+                {pagination}
                 <ActivityTable
-                  activities={filteredActivities}
+                  activities={filteredActivities.slice(offset, offset + 100)}
                   address={scan.address}
                   example={example}
                   chain={scan.chain}
@@ -1492,30 +1645,21 @@ export function Atlas() {
                     No matching transactions in these pages.
                   </p>
                 )}
-                {scan.nextCursor && (
-                  <div className="load-more">
-                    <button
-                      type="button"
-                      className="secondary-button"
-                      onClick={loadMore}
-                      disabled={busy}
-                    >
-                      {paging && <LoaderCircle className="spin" size={14} />}
-                      <span>Load older transactions</span>
-                    </button>
-                  </div>
-                )}
+                {pagination}
               </section>
             )}
 
-            {tab === "recover" && (
-              <RecoverPanel
-                scan={scan}
-                acting={acting}
-                setActing={setActing}
-                onNotice={setNotice}
-                onError={setError}
-              />
+            {(tab === "recover" ||
+              (openedRecovery && scan.chain === "ethereum")) && (
+              <div hidden={tab !== "recover"}>
+                <RecoverPanel
+                  scan={scan}
+                  acting={acting}
+                  setActing={setActing}
+                  onNotice={setNotice}
+                  onError={setError}
+                />
+              </div>
             )}
           </div>
         )}
@@ -1613,8 +1757,8 @@ export function Atlas() {
               <h1 id="dialog-title">How mochioosi works</h1>
               <p>
                 Paste a public Solana, Bitcoin, or Ethereum address. mochioosi
-                reads current balances and recent transactions, then maps direct
-                transfers and shared signers.
+                reads current balances and available transaction history, then
+                maps direct transfers and shared signers.
               </p>
               <ol>
                 <li>
@@ -1623,7 +1767,10 @@ export function Atlas() {
                 <li>
                   Open Connections to inspect signatures and expand 1 hop.
                 </li>
-                <li>Use Activity to load older transaction pages.</li>
+                <li>
+                  Keep this page open while older history loads. Provider
+                  archives may have gaps.
+                </li>
                 <li>
                   On Solana, Get SOL back closes empty accounts, claims rewards,
                   and revokes delegates. On Ethereum, Revoke clears token, NFT,
@@ -1676,9 +1823,10 @@ function ActivityTable({
         </thead>
         <tbody>
           {activities.map((item) => {
-            const flow = item.transfers.find(
+            const flows = item.transfers.filter(
               (t) => t.source === address || t.destination === address,
             );
+            const flow = flows[0];
             const outgoing = flow?.source === address;
             return (
               <tr key={item.signature}>
@@ -1687,7 +1835,9 @@ function ActivityTable({
                     <span
                       className={outgoing ? "flow-icon outgoing" : "flow-icon"}
                     >
-                      {outgoing ? (
+                      {!flow ? (
+                        <ActivityIcon size={15} />
+                      ) : outgoing ? (
                         <ArrowUpRight size={15} />
                       ) : (
                         <ArrowDownLeft size={15} />
@@ -1728,7 +1878,22 @@ function ActivityTable({
                   )}
                 </td>
                 <td className="mono">
-                  {flow ? (
+                  {flows.length > 1 ? (
+                    <details>
+                      <summary>{flows.length} transfers</summary>
+                      {flows.map((leg, index) => (
+                        <div
+                          key={index}
+                          className={
+                            leg.source === address ? "amount-out" : "amount-in"
+                          }
+                        >
+                          {leg.source === address ? "−" : "+"}
+                          {quantity(leg.amount)} {leg.symbol}
+                        </div>
+                      ))}
+                    </details>
+                  ) : flow ? (
                     <span className={outgoing ? "amount-out" : "amount-in"}>
                       {outgoing ? "−" : "+"}
                       {quantity(flow.amount)} {flow.symbol}

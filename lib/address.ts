@@ -1,3 +1,4 @@
+import { decodePositions } from "./history";
 import bs58 from "bs58";
 import type { ChainId } from "./chains";
 import { sha256 } from "./sha256";
@@ -5,7 +6,9 @@ import { sha256 } from "./sha256";
 const BECH32 = "qpzry9x8gf2tvdw0s3jn54khce6mua7l";
 
 function polymod(values: number[]) {
-  const generators = [0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3];
+  const generators = [
+    0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3,
+  ];
   let chk = 1;
   for (const value of values) {
     const top = chk >>> 25;
@@ -39,7 +42,7 @@ function convertBits(data: number[], from: number, to: number, pad: boolean) {
   }
   if (pad) {
     if (bits) out.push((acc << (to - bits)) & max);
-  } else if (bits >= from || ((acc << (to - bits)) & max)) {
+  } else if (bits >= from || (acc << (to - bits)) & max) {
     return null;
   }
   return out;
@@ -59,7 +62,8 @@ function validBech32(address: string) {
     data.push(index);
   }
   const checksum = polymod([...hrpExpand(hrp), ...data]);
-  const spec = checksum === 1 ? "bech32" : checksum === 0x2bc830a3 ? "bech32m" : "";
+  const spec =
+    checksum === 1 ? "bech32" : checksum === 0x2bc830a3 ? "bech32m" : "";
   if (!spec) return false;
   const payload = data.slice(0, -6);
   const version = payload[0];
@@ -67,8 +71,10 @@ function validBech32(address: string) {
   if (program === null || version > 16) return false;
   if (version === 0 && spec !== "bech32") return false;
   if (version !== 0 && spec !== "bech32m") return false;
-  if (version === 0 && program.length !== 20 && program.length !== 32) return false;
-  if (version !== 0 && (program.length < 2 || program.length > 40)) return false;
+  if (version === 0 && program.length !== 20 && program.length !== 32)
+    return false;
+  if (version !== 0 && (program.length < 2 || program.length > 40))
+    return false;
   return true;
 }
 
@@ -131,17 +137,23 @@ export function validAddress(value: unknown): value is string {
 
 export function validCursor(value: string | null, chain?: ChainId | null) {
   if (!value) return true;
-  if (value.length > 128) return false;
+  if (value.length > (chain === "ethereum" ? 256 : 128)) return false;
   if (chain === "ethereum") {
     if (/^\d{1,12}$/.test(value)) return true;
-    if (!/^[A-Za-z0-9_-]{8,128}$/.test(value)) return false;
+    if (!/^[A-Za-z0-9_-]{8,256}$/.test(value)) return false;
     try {
       const json =
         typeof Buffer !== "undefined"
           ? Buffer.from(value, "base64url").toString("utf8")
           : atob(value.replace(/-/g, "+").replace(/_/g, "/"));
       const parsed = JSON.parse(json) as unknown;
-      return Boolean(parsed) && typeof parsed === "object" && !Array.isArray(parsed);
+      if (Array.isArray(parsed)) {
+        decodePositions(value);
+        return true;
+      }
+      return (
+        typeof (parsed as { block_number?: unknown })?.block_number === "number"
+      );
     } catch {
       return false;
     }

@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { detectChain, normalizeAddress } from "@/lib/address";
 import { recoverFor } from "@/lib/recover";
 import { buildRecoverTransactions, ethereumRevokeCall } from "@/lib/recover-tx";
-import { simulateEthereumCall } from "@/lib/recover-eth";
+import { recheckApprovals, simulateEthereumCall } from "@/lib/recover-eth";
 import { rpc } from "@/lib/rpc";
 import { actionSnapshot } from "@/lib/recovery-preview";
 import { admit } from "@/lib/limits";
@@ -32,7 +32,10 @@ export async function POST(request: Request) {
       { status: 429 },
     );
   try {
-    const report = await recoverFor(address);
+    const report =
+      chain === "ethereum"
+        ? { items: await recheckApprovals(address, itemIds) }
+        : await recoverFor(address);
     const items = report.items.filter(
       (item) => item.actionable && itemIds.includes(item.id),
     );
