@@ -57,6 +57,7 @@ export function Atlas() {
   const [input, setInput] = useState("");
   const [tab, setTab] = useState<Tab>("overview");
   const [selected, setSelected] = useState("");
+  const [peerQuery, setPeerQuery] = useState("");
   const [showServices, setShowServices] = useState(false);
   const [loading, setLoading] = useState(false);
   const [expanding, setExpanding] = useState(false);
@@ -96,6 +97,21 @@ export function Atlas() {
   const inspected = scan?.activities.length ?? 0;
   const shownNodes =
     scan?.nodes.filter((item) => showServices || item.role !== "service") ?? [];
+  const peers = shownNodes
+    .filter((item) => item.role !== "origin")
+    .sort((a, b) => b.transactionCount - a.transactionCount);
+  const matches = peers.filter((item) =>
+    item.address.toLowerCase().includes(peerQuery.trim().toLowerCase()),
+  );
+  const inspector = useRef<HTMLElement>(null);
+  function inspect(address: string) {
+    setSelected(address);
+    requestAnimationFrame(() => {
+      if (inspector.current) inspector.current.scrollTop = 0;
+      if (window.matchMedia("(max-width: 1060px)").matches)
+        inspector.current?.scrollIntoView({ block: "nearest" });
+    });
+  }
   const isSaved = Boolean(
     scan && saved.some((item) => item.address === scan.address),
   );
@@ -167,6 +183,7 @@ export function Atlas() {
     setTab("overview");
     setInput("");
     setShowServices(false);
+    setPeerQuery("");
     setError("");
     setCopied(false);
     window.scrollTo(0, 0);
@@ -702,13 +719,14 @@ export function Atlas() {
               </div>
             </header>
 
-            {scan.activities.some((item) => item.status === "unavailable") && (
-              <p role="status" className="canvas-banner loading">
-                <Info size={16} />
-                Some transaction details are unavailable. The connection graph
-                may be incomplete.
-              </p>
-            )}
+            {(tab === "network" || tab === "overview" || tab === "activity") &&
+              scan.activities.some((item) => item.status === "unavailable") && (
+                <p role="status" className="canvas-banner loading">
+                  <Info size={16} />
+                  Some transaction details are unavailable. The connection graph
+                  may be incomplete.
+                </p>
+              )}
             <nav className="views" aria-label="Wallet views">
               {tabs.map(([id, label, Icon]) => (
                 <button
@@ -949,10 +967,10 @@ export function Atlas() {
                   <div className="graph-panel">
                     <div className="panel-heading">
                       <div>
-                        <h2>Connections graph</h2>
+                        <h2>Connections · {peers.length}</h2>
                         <p>
-                          Select any node to inspect its signatures and net
-                          flow.
+                          Choose an address on the map or in the list to see
+                          transfers.
                         </p>
                       </div>
                       <label className="toggle-label">
@@ -976,7 +994,7 @@ export function Atlas() {
                       edges={scan.edges}
                       selected={selected}
                       showServices={showServices}
-                      onSelect={setSelected}
+                      onSelect={inspect}
                     />
                     <div className="graph-legend">
                       <span>
@@ -999,142 +1017,196 @@ export function Atlas() {
 
                   <aside
                     className="evidence-panel"
+                    ref={inspector}
                     tabIndex={-1}
                     aria-label="Selected address evidence"
                   >
-                    <div className="evidence-header">
-                      <h2 className="mono">
-                        {node ? short(node.address, 6) : "Choose an address"}
-                      </h2>
-                      <span className="role-label">
-                        {node?.role === "origin"
-                          ? "Starting point"
-                          : node?.role === "service"
-                            ? "Service / program account"
-                            : node?.role === "wallet"
-                              ? scan.chain === "solana"
-                                ? "System-owned account · identity unverified"
-                                : "Externally owned account · identity unverified"
-                              : "Account type unverified"}
-                      </span>
-                    </div>
+                    {node?.role === "origin" ? (
+                      <>
+                        <h2>Connected addresses</h2>
+                        <label className="inline-search">
+                          <Search size={15} />
+                          <input
+                            type="search"
+                            placeholder="Find an address"
+                            aria-label="Find a connected address"
+                            value={peerQuery}
+                            onChange={(e) => setPeerQuery(e.target.value)}
+                          />
+                        </label>
+                        <div className="peer-list">
+                          {matches.map((peer) => (
+                            <button
+                              key={peer.address}
+                              onClick={() => inspect(peer.address)}
+                            >
+                              <span>
+                                <b className="mono">{short(peer.address, 6)}</b>
+                                <small>
+                                  {peer.role === "service"
+                                    ? "Service account"
+                                    : peer.evidence[0]?.label ||
+                                      "Observed connection"}
+                                </small>
+                              </span>
+                              <span>
+                                {peer.transactionCount}{" "}
+                                {peer.transactionCount === 1 ? "tx" : "txs"}
+                              </span>
+                              <ArrowRight size={14} />
+                            </button>
+                          ))}
+                          {!matches.length && (
+                            <p className="empty-message">
+                              {peers.length
+                                ? "No matching address."
+                                : "No visible connections in this history."}
+                            </p>
+                          )}
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <button
+                          className="link-btn peer-back"
+                          onClick={() => inspect(scan.address)}
+                        >
+                          ← All connections
+                        </button>
+                        <div className="evidence-header">
+                          <h2 className="mono">
+                            {node
+                              ? short(node.address, 6)
+                              : "Choose an address"}
+                          </h2>
+                          <span className="role-label">
+                            {node?.role === "service"
+                              ? "Service / program account"
+                              : node?.role === "wallet"
+                                ? scan.chain === "solana"
+                                  ? "System-owned account · identity unverified"
+                                  : "Externally owned account · identity unverified"
+                                : "Account type unverified"}
+                          </span>
+                        </div>
 
-                    {node && (
-                      <button
-                        type="button"
-                        className="full-address"
-                        onClick={() => void copyAddress(node.address)}
-                        title="Copy full address"
-                      >
-                        <span>{node.address}</span>
-                        <Copy size={12} />
-                      </button>
-                    )}
-
-                    <div className="evidence-list">
-                      {node?.evidence.length ? (
-                        node.evidence.map((item, index) => (
-                          <div
-                            className="evidence-item"
-                            key={item.type + index}
+                        {node && (
+                          <button
+                            type="button"
+                            className="full-address"
+                            onClick={() => void copyAddress(node.address)}
+                            title="Copy full address"
                           >
-                            <span className="evidence-check">
-                              <Check size={13} />
-                            </span>
-                            <div>
-                              <strong>{item.label}</strong>
-                              <p>{item.detail}</p>
-                              <div className="evidence-links">
-                                {item.signatures.slice(0, 3).map((signature) =>
-                                  example ? (
-                                    <span key={signature}>
-                                      {signature.replace(
-                                        "example-transaction-",
-                                        "Example #",
+                            <span>{node.address}</span>
+                            <Copy size={12} />
+                          </button>
+                        )}
+
+                        <div className="evidence-list">
+                          {node?.evidence.length ? (
+                            node.evidence.map((item, index) => (
+                              <div
+                                className="evidence-item"
+                                key={item.type + index}
+                              >
+                                <span className="evidence-check">
+                                  <Check size={13} />
+                                </span>
+                                <div>
+                                  <strong>{item.label}</strong>
+                                  <p>{item.detail}</p>
+                                  <div className="evidence-links">
+                                    {item.signatures
+                                      .slice(0, 3)
+                                      .map((signature) =>
+                                        example ? (
+                                          <span key={signature}>
+                                            {signature.replace(
+                                              "example-transaction-",
+                                              "Example #",
+                                            )}
+                                          </span>
+                                        ) : (
+                                          <a
+                                            key={signature}
+                                            href={explorerTxUrl(
+                                              scan.chain,
+                                              signature,
+                                            )}
+                                            target="_blank"
+                                            rel="noreferrer"
+                                          >
+                                            {short(signature)}
+                                            <ExternalLink size={10} />
+                                          </a>
+                                        ),
                                       )}
-                                    </span>
-                                  ) : (
-                                    <a
-                                      key={signature}
-                                      href={explorerTxUrl(
-                                        scan.chain,
-                                        signature,
-                                      )}
-                                      target="_blank"
-                                      rel="noreferrer"
-                                    >
-                                      {short(signature)}
-                                      <ExternalLink size={10} />
-                                    </a>
-                                  ),
-                                )}
+                                  </div>
+                                </div>
                               </div>
+                            ))
+                          ) : (
+                            <p className="muted evidence-empty">
+                              {
+                                "No transfer evidence was recorded for this address."
+                              }
+                            </p>
+                          )}
+                        </div>
+
+                        {node && (
+                          <div className="evidence-flow">
+                            <div>
+                              <span>
+                                Sent to{" "}
+                                {short(node?.referenceAddress ?? scan.address)}
+                              </span>
+                              <strong className="mono">
+                                {quantity(node?.sentSol ?? 0)}{" "}
+                                {scan.nativeSymbol}
+                              </strong>
+                            </div>
+                            <div>
+                              <span>
+                                Received from{" "}
+                                {short(node?.referenceAddress ?? scan.address)}
+                              </span>
+                              <strong className="mono">
+                                {quantity(node?.receivedSol ?? 0)}{" "}
+                                {scan.nativeSymbol}
+                              </strong>
                             </div>
                           </div>
-                        ))
-                      ) : (
-                        <p className="muted evidence-empty">
-                          {node?.role === "origin"
-                            ? "Select a connected address on the graph or table to inspect the signatures."
-                            : "No transfer evidence was recorded for this address."}
-                        </p>
-                      )}
-                    </div>
+                        )}
 
-                    {node?.role !== "origin" && (
-                      <div className="evidence-flow">
-                        <div>
-                          <span>
-                            Sent to{" "}
-                            {short(node?.referenceAddress ?? scan.address)}
-                          </span>
-                          <strong className="mono">
-                            {quantity(node?.sentSol ?? 0)} {scan.nativeSymbol}
-                          </strong>
-                        </div>
-                        <div>
-                          <span>
-                            Received from{" "}
-                            {short(node?.referenceAddress ?? scan.address)}
-                          </span>
-                          <strong className="mono">
-                            {quantity(node?.receivedSol ?? 0)}{" "}
-                            {scan.nativeSymbol}
-                          </strong>
-                        </div>
-                      </div>
+                        {!example && node && node.role !== "service" && (
+                          <button
+                            type="button"
+                            className="expand-button"
+                            onClick={expand}
+                            disabled={
+                              busy ||
+                              expandedAddresses.includes(node.address) ||
+                              scan.nodes.length >= 48
+                            }
+                          >
+                            {expanding ? (
+                              <LoaderCircle className="spin" size={15} />
+                            ) : (
+                              <Plus size={15} />
+                            )}
+                            <span>
+                              {expandedAddresses.includes(node.address)
+                                ? "Address expanded"
+                                : expanding
+                                  ? "Tracing connections…"
+                                  : "Expand this address"}
+                            </span>
+                            <ArrowRight size={14} />
+                          </button>
+                        )}
+                      </>
                     )}
-
-                    {!example &&
-                      node &&
-                      node.role !== "origin" &&
-                      node.role !== "service" && (
-                        <button
-                          type="button"
-                          className="expand-button"
-                          onClick={expand}
-                          disabled={
-                            busy ||
-                            expandedAddresses.includes(node.address) ||
-                            scan.nodes.length >= 48
-                          }
-                        >
-                          {expanding ? (
-                            <LoaderCircle className="spin" size={15} />
-                          ) : (
-                            <Plus size={15} />
-                          )}
-                          <span>
-                            {expandedAddresses.includes(node.address)
-                              ? "Address expanded"
-                              : expanding
-                                ? "Tracing connections…"
-                                : "Expand this address"}
-                          </span>
-                          <ArrowRight size={14} />
-                        </button>
-                      )}
-
                     {scan.mode === "live" && node && (
                       <a
                         className="explorer-link"
@@ -1150,8 +1222,7 @@ export function Atlas() {
                     <p className="evidence-footnote">
                       <Info size={13} />
                       <span>
-                        A connection is observed activity, not proof of
-                        ownership.
+                        A transfer alone doesn’t establish shared ownership.
                       </span>
                     </p>
                   </aside>
@@ -1216,7 +1287,7 @@ export function Atlas() {
                                   type="button"
                                   className="table-address"
                                   onClick={() => {
-                                    setSelected(item.address);
+                                    inspect(item.address);
                                     document
                                       .querySelector<HTMLElement>(
                                         ".evidence-panel",

@@ -2029,3 +2029,448 @@ dialog.native-dialog::backdrop {
     color: var(--muted);
   }
 }
+
+/* Connections */
+.network-layout {
+  align-items: start;
+  grid-template-columns: minmax(0, 1fr) 350px;
+}
+.network-wrap,
+.network-placeholder {
+  min-height: clamp(360px, 50vh, 530px);
+  background-color: var(--paper);
+}
+.graph-controls {
+  border-radius: 10px;
+}
+.graph-controls button {
+  padding: 10px;
+}
+.evidence-panel {
+  max-height: clamp(492px, calc(50vh + 132px), 662px);
+  overflow: auto;
+  scroll-margin: 12px;
+}
+.evidence-panel h2 {
+  font-size: 17px;
+}
+.evidence-panel .inline-search {
+  margin: 14px 0 8px;
+  min-height: 38px;
+  border-radius: 9px;
+}
+.evidence-panel .inline-search input {
+  width: 100%;
+  min-width: 0;
+  font-size: 14px;
+}
+.peer-list button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  border-bottom: 1px solid var(--line);
+  padding: 11px 3px;
+  text-align: left;
+  font-size: 13px;
+}
+.peer-list button span:first-child {
+  margin-right: auto;
+}
+.peer-list small {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+}
+.peer-list button:hover {
+  color: var(--accent);
+  background: var(--surface-muted);
+}
+.peer-back {
+  align-self: flex-start;
+  margin: 0 0 12px;
+}
+.evidence-panel > * {
+  flex-shrink: 0;
+}
+@media (max-width: 1060px) {
+  .network-layout {
+    grid-template-columns: 1fr;
+  }
+  .network-wrap,
+  .network-placeholder {
+    min-height: clamp(310px, 53vw, 475px);
+  }
+  .evidence-panel {
+    max-height: 480px;
+  }
+}
+@media (max-width: 600px) {
+  .network-wrap,
+  .network-placeholder {
+    min-height: 280px;
+  }
+  .graph-controls {
+    bottom: 4px;
+    left: 4px;
+    flex-direction: row;
+  }
+  .graph-controls button {
+    padding: 7px;
+  }
+  .drag-hint {
+    display: none !important;
+  }
+  .graph-legend {
+    gap: 8px;
+    font-size: 11px;
+  }
+}
+
+/* Solana recovery */
+.sol-view {
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.sol-head,
+.sol-group header,
+.sol-destination,
+.sol-breakdown > div,
+.sol-row,
+.review-buttons,
+.sol-empty,
+.burn-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.sol-head {
+  margin: 2px 0 20px;
+}
+.sol-head h2,
+.sol-review h2 {
+  font-size: 24px;
+  letter-spacing: -0.04em;
+}
+.sol-head p,
+.sol-group p,
+.sol-view small,
+.sol-breakdown p,
+.sol-dollars span,
+.sol-destination span,
+.sol-receipt > div > span {
+  color: var(--muted);
+  font-size: 13px;
+}
+.sol-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 348px;
+  gap: 20px;
+  align-items: start;
+}
+.sol-options {
+  grid-area: 1/1;
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.sol-receipt,
+.sol-group,
+.sol-empty,
+.sol-warnings {
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  overflow: hidden;
+  box-shadow: 0 2px 5px #36271805;
+}
+.sol-receipt {
+  grid-column: 2;
+  position: sticky;
+  top: 16px;
+  padding: 23px;
+  box-shadow: 0 5px 16px #36271808;
+}
+.sol-total {
+  display: block;
+  margin: 6px 0 2px;
+  font-size: clamp(22px, 2.3vw, 30px);
+  letter-spacing: -0.055em;
+  line-height: 1.22;
+}
+.sol-dollars {
+  color: var(--good);
+  font-size: 20px;
+  font-weight: 600;
+}
+.sol-dollars span {
+  font-weight: 400;
+}
+.sol-breakdown {
+  margin: 18px 0 10px;
+  padding: 10px 0;
+  border-block: 1px solid var(--line);
+  font-size: 13px;
+}
+.sol-breakdown > div {
+  padding: 5px 0;
+}
+.sol-view small {
+  display: block;
+  font-size: 12px;
+}
+.sol-destination {
+  margin: 22px 0 12px;
+  gap: 7px;
+  font-size: 13px;
+}
+.sol-destination b {
+  margin-left: auto;
+}
+.sol-receipt .primary-button {
+  width: 100%;
+  justify-content: center;
+  height: 46px;
+  border-radius: 10px;
+  font-size: 15px;
+  background: #d34214;
+}
+.sol-receipt .primary-button:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+.sol-receipt .primary-button + small {
+  margin-top: 12px;
+  text-align: center;
+}
+.sol-group header {
+  padding: 17px 20px;
+}
+.sol-group header h3,
+.burn-toggle {
+  font-size: 16px;
+  font-weight: 600;
+}
+.sol-group h3 span {
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: 0;
+  color: var(--muted);
+  margin-left: 8px;
+}
+.sol-group p {
+  margin-top: 4px;
+}
+.sol-group .link-btn {
+  white-space: nowrap;
+  min-height: 36px;
+}
+.sol-row {
+  border-top: 1px solid var(--line);
+  padding: 0 8px 0 20px;
+  gap: 4px;
+}
+.sol-row label {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  flex: 1;
+  min-width: 0;
+  padding: 14px 0;
+  cursor: pointer;
+  font-size: 13.5px;
+}
+.sol-row input,
+.sol-review input {
+  width: 17px;
+  height: 17px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.sol-row b {
+  font-weight: 600;
+}
+.sol-value {
+  text-align: right;
+}
+.picked .sol-value b {
+  color: var(--good);
+}
+.sol-row a {
+  color: var(--muted);
+  padding: 12px;
+}
+.sol-row a:hover {
+  color: var(--accent);
+}
+.sol-row:hover {
+  background: var(--surface-muted);
+}
+.sol-group.destructive {
+  border-color: var(--risk-line);
+}
+.destructive .picked,
+.sol-risk {
+  background: var(--risk-wash);
+}
+.burn-toggle,
+.destructive .picked label > span:first-of-type,
+.sol-view .sol-risk {
+  color: var(--risk);
+}
+.burn-toggle[aria-expanded="true"] svg:last-child {
+  transform: rotate(180deg);
+}
+.sol-risk {
+  padding: 12px;
+  font-size: 13px;
+  border-radius: 8px;
+  margin-top: 14px;
+  display: block;
+}
+.sol-risk input {
+  vertical-align: middle;
+  accent-color: var(--risk);
+}
+.sol-warnings {
+  padding: 12px 18px;
+  color: var(--warn);
+  font-size: 13px;
+  background: var(--warn-wash);
+}
+.sol-warnings summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.sol-warnings p {
+  margin-top: 8px;
+}
+.sol-empty {
+  justify-content: center;
+  padding: 42px 18px;
+  color: var(--muted);
+}
+.sol-review .sol-total {
+  margin-top: 18px;
+}
+.sol-review section {
+  margin-top: 18px;
+}
+.sol-review section p {
+  margin: 3px 0 10px;
+}
+.review-line {
+  padding: 10px 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px;
+  font-size: 13px;
+  border-top: 1px solid var(--line);
+}
+.review-line small {
+  grid-column: 1/-1;
+}
+.review-buttons {
+  margin-top: 20px;
+}
+.review-buttons button {
+  min-height: 42px;
+}
+@media (max-width: 920px) {
+  .sol-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+  .sol-receipt,
+  .sol-options {
+    grid-area: auto;
+    position: static;
+  }
+  .sol-receipt {
+    padding: 18px;
+  }
+  .sol-destination {
+    margin-top: 12px;
+  }
+  .sol-total {
+    font-size: 26px;
+  }
+  .sol-head {
+    align-items: flex-start;
+  }
+}
+@media (max-width: 560px) {
+  .sol-group header {
+    padding: 14px;
+    align-items: flex-start;
+  }
+  .sol-group h3 span {
+    display: block;
+    margin: 2px 0;
+  }
+  .sol-head h2 {
+    font-size: 21px;
+  }
+  .sol-row {
+    padding: 0 4px 0 12px;
+  }
+  .sol-row label {
+    gap: 8px;
+    font-size: 12px;
+    grid-template-columns: 17px minmax(0, 1fr) minmax(84px, 38%);
+  }
+  .sol-row a {
+    padding: 10px 7px;
+  }
+  .sol-row small {
+    font-size: 11px;
+  }
+  .sol-review .dialog-body {
+    padding: 18px;
+  }
+  .review-buttons {
+    flex-wrap: wrap;
+  }
+}
+
+.mobile-return {
+  display: none;
+}
+.sol-total,
+.sol-dollars,
+.sol-row,
+.sol-breakdown {
+  font-variant-numeric: normal;
+}
+.sol-total {
+  letter-spacing: -0.035em;
+}
+.sol-review .dialog-body > p .mono {
+  display: block;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 920px) {
+  .mobile-return {
+    display: flex;
+    position: sticky;
+    bottom: 8px;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    background: white;
+    border: 1px solid var(--line);
+    box-shadow: 0 4px 24px #29241620;
+    padding: 12px;
+    border-radius: 13px;
+    z-index: 3;
+  }
+  .mobile-return button {
+    min-height: 42px;
+    border-radius: 9px;
+  }
+  .sol-options input {
+    scroll-margin-bottom: 95px;
+  }
+}

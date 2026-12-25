@@ -4,6 +4,7 @@ import { recoverFor } from "@/lib/recover";
 import { buildRecoverTransactions, ethereumRevokeCall } from "@/lib/recover-tx";
 import { simulateEthereumCall } from "@/lib/recover-eth";
 import { rpc } from "@/lib/rpc";
+import { actionSnapshot } from "@/lib/recovery-preview";
 import { admit } from "@/lib/limits";
 
 export const runtime = "nodejs";
@@ -13,6 +14,7 @@ export async function POST(request: Request) {
   const body = (await request.json().catch(() => null)) as {
     address?: string;
     itemIds?: string[];
+    reviewed?: string[];
   } | null;
   const raw = body?.address ?? "";
   const chain = detectChain(raw);
@@ -61,10 +63,11 @@ export async function POST(request: Request) {
       if (!calls.length)
         return NextResponse.json(
           {
-            error:
-              blocked[0]?.reason
-                ? "Those revokes would fail on Ethereum: " + blocked[0].reason + "."
-                : "Those items are no longer available to recover.",
+            error: blocked[0]?.reason
+              ? "Those revokes would fail on Ethereum: " +
+                blocked[0].reason +
+                "."
+              : "Those items are no longer available to recover.",
           },
           { status: 409 },
         );
@@ -75,6 +78,22 @@ export async function POST(request: Request) {
         { error: "This chain has no recoverable actions." },
         { status: 400 },
       );
+    const reviewed = body?.reviewed;
+    if (
+      !Array.isArray(reviewed) ||
+      reviewed.length !== items.length ||
+      itemIds.length !== items.length ||
+      body?.itemIds?.length !== items.length ||
+      items.some((item) => !reviewed.includes(actionSnapshot(item)))
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            "The selected accounts or amounts changed. Refresh and review them again before signing.",
+        },
+        { status: 409 },
+      );
+    }
     const latest = await rpc<{ value: { blockhash: string } }>(
       "getLatestBlockhash",
       [{ commitment: "confirmed" }],

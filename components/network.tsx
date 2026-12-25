@@ -34,6 +34,7 @@ export function Network({
       (node) => showServices || node.role !== "service",
     );
     const ids = new Set(visible.map((node) => node.address));
+    const radius = Math.max(1, (visible.length - 1) / 17);
     const core = cytoscape({
       container: container.current,
       elements: [
@@ -59,7 +60,8 @@ export function Network({
                         2 -
                         Math.PI / 2,
                     ) *
-                      285,
+                      285 *
+                      radius,
                   y:
                     290 +
                     Math.sin(
@@ -68,7 +70,8 @@ export function Network({
                         2 -
                         Math.PI / 2,
                     ) *
-                      185,
+                      185 *
+                      radius,
                 },
         })),
         ...edges
@@ -86,8 +89,8 @@ export function Network({
             },
           })),
       ],
-      layout: { name: "preset", fit: true, padding: 70 },
-      minZoom: 0.35,
+      layout: { name: "preset", fit: true, padding: 24 },
+      minZoom: 0.2,
       maxZoom: 2.5,
       style: [
         {
@@ -96,12 +99,15 @@ export function Network({
             "background-color": "#EAE6DD",
             "border-color": "#767268",
             "border-width": 1.5,
-            width: 40,
-            height: 40,
+            width: 32,
+            height: 32,
             label: "data(display)",
             color: "#161614",
             "font-family": "IBM Plex Mono, ui-monospace, monospace",
-            "font-size": 10,
+            "font-size": 13,
+            "text-background-color": "#faf9f6",
+            "text-background-opacity": 0.95,
+            "text-background-padding": "2px",
             "font-weight": 500,
             "text-valign": "bottom",
             "text-margin-y": 10,
@@ -118,7 +124,7 @@ export function Network({
             width: 56,
             height: 56,
             "font-weight": 600,
-            "font-size": 11,
+            "font-size": 14,
             color: "#161614",
           },
         },
@@ -142,9 +148,9 @@ export function Network({
             "target-arrow-color": "#8A857B",
             "target-arrow-shape": "triangle",
             "curve-style": "bezier",
-            label: "data(display)",
+            label: "",
             "font-family": "IBM Plex Mono, ui-monospace, monospace",
-            "font-size": 9.5,
+            "font-size": 12,
             color: "#5B5952",
             "text-rotation": "autorotate",
             "text-background-color": "#FAF8F4",
@@ -165,8 +171,13 @@ export function Network({
           style: { "border-color": "#161614", "border-width": 3 },
         },
         {
-          selector: "edge:selected",
-          style: { "line-color": "#D94E28", width: 2.5 },
+          selector: "edge.highlight",
+          style: {
+            "line-color": "#D94E28",
+            "target-arrow-color": "#D94E28",
+            width: 2.5,
+            label: "data(display)",
+          },
         },
       ],
     });
@@ -174,7 +185,7 @@ export function Network({
     core.on("tap", "node", (event) => select.current(event.target.id()));
     const resize = new ResizeObserver(() => {
       core.resize();
-      core.fit(undefined, 65);
+      core.fit(core.nodes(), 20);
     });
     resize.observe(container.current);
     return () => {
@@ -190,7 +201,10 @@ export function Network({
     core.nodes().unselect();
     const node = core.getElementById(selected);
     node.select();
-  }, [selected, nodes, showServices]);
+    core.edges().removeClass("highlight");
+    if (node.length && node.data("role") !== "origin")
+      node.connectedEdges().addClass("highlight");
+  }, [selected, nodes, edges, showServices]);
 
   function zoom(multiplier: number) {
     const core = graph.current;
@@ -216,15 +230,12 @@ export function Network({
           <Minus size={17} />
         </button>
         <button
-          onClick={() => graph.current?.fit(undefined, 65)}
+          onClick={() => graph.current?.fit(graph.current.nodes(), 20)}
           aria-label="Fit network"
         >
           <Crosshair size={17} />
         </button>
       </div>
-      <span className="graph-hint">
-        Select an address to inspect its connections
-      </span>
     </div>
   );
 }
