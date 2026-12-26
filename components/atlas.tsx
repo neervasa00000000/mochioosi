@@ -230,7 +230,12 @@ export function Atlas() {
     address = address.trim();
     setInput(address);
     if (!validAddress(address)) {
-      setError(addressError());
+      setError(
+        address
+          ? addressError()
+          : "Paste the public address from your wallet’s Receive screen.",
+      );
+      addressField.current?.focus();
       return;
     }
     controller.current?.abort();
@@ -561,10 +566,10 @@ export function Atlas() {
       mismatch ||
       scan.warnings.some((w) => w.includes("accounts could not be loaded"))
       ? "Partial history"
-      : "End of provider records"
+      : "All available pages checked"
     : paused || busy
       ? "History paused"
-      : "Scanning older history";
+      : "Loading older transactions";
   const lastOffset = Math.max(
     0,
     Math.floor((filteredActivities.length - 1) / 100) * 100,
@@ -686,7 +691,7 @@ export function Atlas() {
       <main className="workspace-canvas">
         {loading && detectedChain && (
           <section className="scan-scene">
-            <Fox mood="scan" />
+            <Fox mood="loading" large />
             <div role="status">
               <h1>
                 Scanning {CHAINS[detectedChain].name}
@@ -717,13 +722,14 @@ export function Atlas() {
         )}
         {!scan && !loading && (
           <section className="intro">
-            <h1>
-              Wallet explorer<span>.</span>
-            </h1>
-            <p>
-              Check balances, trace transactions, and explore wallet
-              connections.
-            </p>
+            <h1>Explore a wallet</h1>
+            <p>See what a wallet holds and where the money went.</p>
+            <div className="address-guide">
+              <label htmlFor="wallet-address">Public wallet address</label>
+              <button type="button" onClick={() => setDialog("help")}>
+                Where’s my address?
+              </button>
+            </div>
             <form onSubmit={submit} className="lookup">
               {detectedChain ? (
                 <Coin chain={detectedChain} />
@@ -734,7 +740,9 @@ export function Atlas() {
                 ref={addressField}
                 id="wallet-address"
                 aria-label="Public wallet address"
-                placeholder="Enter a public wallet address"
+                placeholder="Paste or type an address"
+                aria-describedby={error ? "scan-error" : "scan-help"}
+                aria-invalid={!!error && !detectedChain}
                 value={input}
                 onChange={(e) => {
                   setInput(e.target.value);
@@ -773,7 +781,12 @@ export function Atlas() {
                 Scan wallet <ArrowRight size={19} />
               </button>
             </form>
-            <div className="chains" aria-label="Supported networks">
+            <div
+              id="scan-help"
+              className="chains"
+              aria-label="Supported networks"
+              aria-live="polite"
+            >
               {Object.values(CHAINS).map((chain) => (
                 <span
                   key={chain.id}
@@ -786,10 +799,13 @@ export function Atlas() {
                 </span>
               ))}
             </div>
+            <small className="read-only">
+              <ShieldCheck size={16} /> No wallet connection needed
+            </small>
           </section>
         )}
         {error && (
-          <div className="canvas-banner error" role="alert">
+          <div id="scan-error" className="canvas-banner error" role="alert">
             <Fox mood="error" />
             <span>{error}</span>
             <button
@@ -878,7 +894,8 @@ export function Atlas() {
                   {historyState}
                 </strong>
                 <span>
-                  {inspected.toLocaleString()} transactions
+                  {inspected.toLocaleString()}{" "}
+                  {inspected === 1 ? "transaction" : "transactions"}
                   {oldest ? " · Oldest found " + historyDate(oldest) : ""}
                   {scan.historyAccount
                     ? " · Checking token accounts (" +
@@ -934,7 +951,7 @@ export function Atlas() {
               <div className="overview-view">
                 <section className="kpi-strip" aria-label="Scan summary">
                   <div className="kpi-box">
-                    <span className="kpi-label">Priced balance</span>
+                    <span className="kpi-label">Estimated value</span>
                     <strong className="mono">
                       {pricedCount ? usd(quoted) : "Unpriced"}
                     </strong>
@@ -965,7 +982,7 @@ export function Atlas() {
                       <div className="panel-heading">
                         <div>
                           <h2>Top holdings</h2>
-                          <p>Highest-value and native assets in this scan.</p>
+                          <p>Balances and estimated values in USD.</p>
                         </div>
                         <button
                           type="button"
@@ -1038,8 +1055,10 @@ export function Atlas() {
                     <section className="panel-card">
                       <div className="panel-heading">
                         <div>
-                          <h2>Top counterparties</h2>
-                          <p>Click any address to inspect evidence.</p>
+                          <h2>Frequent connections</h2>
+                          <p>
+                            Choose an address to see the transactions you share.
+                          </p>
                         </div>
                         <button
                           type="button"
@@ -1081,7 +1100,7 @@ export function Atlas() {
                         ))}
                         {topCounterparties.length === 0 && (
                           <p className="empty-message">
-                            No counterparties in this page.
+                            No other addresses found yet.
                           </p>
                         )}
                       </div>
@@ -1092,13 +1111,13 @@ export function Atlas() {
                       <section className="panel-card action-callout">
                         <h2>
                           {scan.chain === "ethereum"
-                            ? "Review live approvals"
+                            ? "Who can spend your tokens?"
                             : "Reclaim locked SOL"}
                         </h2>
                         <p>
                           {scan.chain === "ethereum"
-                            ? "Check ERC-20, NFT, and Permit2 allowances and revoke spenders from your connected wallet."
-                            : "Scan for empty token accounts, wrapped SOL, idle stake, and Pump.fun cashback."}
+                            ? "Check which apps can move tokens or NFTs. Connect your wallet only if you want to remove access."
+                            : "See how much SOL you could get back from unused accounts, deposits and rewards."}
                         </p>
                         <button
                           type="button"
@@ -1106,7 +1125,11 @@ export function Atlas() {
                           onClick={() => changeView("recover")}
                         >
                           <Unlock size={14} />
-                          <span>Open {recoverLabel}</span>
+                          <span>
+                            {scan.chain === "ethereum"
+                              ? "Check permissions"
+                              : "Check for SOL"}
+                          </span>
                         </button>
                       </section>
                     )}
@@ -1115,10 +1138,11 @@ export function Atlas() {
                     <details className="coverage">
                       <summary>
                         <Info size={14} />
-                        <span>Scan coverage</span>
+                        <span>What the scan checked</span>
                         {scan.warnings.length > 0 && (
                           <span className="coverage-badge warn">
-                            {scan.warnings.length} notices
+                            {scan.warnings.length}{" "}
+                            {scan.warnings.length === 1 ? "notice" : "notices"}
                           </span>
                         )}
                       </summary>
@@ -1442,7 +1466,7 @@ export function Atlas() {
                   <div className="panel-heading">
                     <div>
                       <h2>Connected addresses</h2>
-                      <p>Select an address to inspect the evidence.</p>
+                      <p>Choose an address to see how it’s connected.</p>
                     </div>
                     <span className="subtle-counter mono">
                       {shownNodes.length - 1} shown
@@ -1522,8 +1546,8 @@ export function Atlas() {
                   </div>
                   {shownNodes.length <= 1 && (
                     <p className="empty-message">
-                      No counterparties in these transactions. Check Activity
-                      for history coverage.
+                      No other addresses found in these transactions. Check
+                      Activity for history coverage.
                     </p>
                   )}
                 </section>
@@ -1535,7 +1559,10 @@ export function Atlas() {
                 <div className="panel-heading">
                   <div>
                     <h2>Assets</h2>
-                    <p>Current estimates. NFTs stay unpriced.</p>
+                    <p>
+                      Estimated values in USD. The total excludes NFTs and
+                      assets without a price.
+                    </p>
                   </div>
                   <div className="assets-controls">
                     <div className="inline-search">
@@ -1686,7 +1713,7 @@ export function Atlas() {
                 />
                 {!filteredActivities.length && (
                   <p className="empty-message">
-                    No matching transactions in these pages.
+                    No transactions match this filter yet.
                   </p>
                 )}
                 {pagination}
@@ -1709,18 +1736,7 @@ export function Atlas() {
         )}
       </main>
 
-      {!scan && (
-        <>
-          <div className="landscape" aria-hidden="true" />
-          <footer>
-            <span>
-              <ShieldCheck size={16} />
-              No wallet connection required
-            </span>
-            <span>by neervasa00000000</span>
-          </footer>
-        </>
-      )}
+      {!scan && <div className="landscape" aria-hidden="true" />}
       {notice && (
         <div className="toast" role="status">
           <Info size={15} />
@@ -1798,35 +1814,35 @@ export function Atlas() {
           ) : (
             <>
               {" "}
-              <h1 id="dialog-title">How mochioosi works</h1>
-              <p>
-                Paste a public Solana, Bitcoin, or Ethereum address. mochioosi
-                reads current balances and available transaction history, then
-                maps direct transfers and shared signers.
-              </p>
+              <h1 id="dialog-title">How to scan a wallet</h1>
               <ol>
                 <li>
-                  Use Overview for holdings, activity, and top counterparties.
+                  Open your wallet app and choose <strong>Receive</strong>. Pick
+                  Solana, Bitcoin or Ethereum and copy the public address below
+                  the QR code.
                 </li>
                 <li>
-                  Use Visualizer to explore transfers. Open Connections for
-                  co-signers and other evidence. In Tracer, pin transfers and
-                  follow the next wallet.
+                  Paste the address here and choose <strong>Scan wallet</strong>
+                  . You can also use someone else’s public address. Never enter
+                  a recovery phrase or private key.
                 </li>
                 <li>
-                  Keep this page open while older history loads. Provider
-                  archives may have gaps.
+                  Check balances in <strong>Overview</strong> and transfers in{" "}
+                  <strong>Activity</strong>. Keep the page open to load older
+                  records. Some may be missing.
                 </li>
                 <li>
-                  On Solana, Get SOL back closes empty accounts, claims rewards,
-                  and revokes delegates. On Ethereum, Revoke clears token, NFT,
-                  and Permit2 approvals. The matching wallet signs every action.
+                  Use <strong>Visualizer</strong> to see who sent or received
+                  funds. Choose a transfer to follow it in{" "}
+                  <strong>Tracer</strong>. A connection alone doesn’t tell you
+                  who owns a wallet.
                 </li>
               </ol>
               <p>
-                Tiny transfers are treated as possible dust. A connection is a
-                lead, not proof of ownership.
+                Scanning is read-only. You only need to connect your own wallet
+                to reclaim SOL or remove Ethereum permissions.
               </p>
+              <small>mochioosi by neervasa00000000</small>
               <form method="dialog">
                 <button type="submit" className="primary-button modal-done">
                   Close

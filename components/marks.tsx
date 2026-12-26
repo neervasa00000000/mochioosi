@@ -36,25 +36,28 @@ export function Coin({ chain }: { chain: ChainId }) {
   );
 }
 
-type FoxMood = "idle" | "scan" | "loading" | "success" | "error";
+type FoxMood = "idle" | "loading" | "success" | "error";
 
 export function Fox({
   mood = "idle",
   brand = false,
+  large = false,
 }: {
   mood?: FoxMood;
   brand?: boolean;
+  large?: boolean;
 }) {
-  const scan = mood === "scan";
-  const tail = scan || mood === "loading";
-  const size = brand ? "mochi-mark" : scan ? "scout" : "scout-mini";
+  const loading = mood === "loading";
+  const size = brand ? "mochi-mark" : large ? "scout" : "scout-mini";
   return (
     <svg
       aria-hidden="true"
       className={size + " fox fox-" + mood}
-      viewBox={scan ? "-25 -22 98 79" : tail ? "-2 -7 69 54" : "-1 -5 50 50"}
+      viewBox={
+        loading ? (large ? "-23 -18 94 75" : "-5 -10 60 56") : "-1 -5 50 50"
+      }
     >
-      {scan && (
+      {loading && large && (
         <>
           <ellipse
             className="scout-shadow"
@@ -80,15 +83,6 @@ export function Fox({
       )}
 
       <g className="fox-body" fill="#f4511e">
-        {tail && (
-          <g className="fox-tail">
-            <path d="M34 34Q45 29 49 17Q51 11 63 6C68 31 56 46 35 40Z" />
-            <path
-              d="M49 17Q51 11 63 6Q65 16 63 24L57 19L55 22Z"
-              fill="#fff4dc"
-            />
-          </g>
-        )}
         <g className="fox-ear-left">
           <path d="M5 20Q3 9 5 -1Q5.7 -4 9 -2Q16 2 21 10L15 19Z" />
           <path fill="#722b19" d="M8 14Q6.8 8 7.7 2.6Q12 5 15 10Z" />
@@ -133,7 +127,7 @@ export function Fox({
             />
           )}
           <path d="M21.5 28.7C21.5 26.6 28.5 26.6 28.5 28.7C28.5 30 26.2 32 25 32S21.5 30 21.5 28.7" />
-          {tail && (
+          {loading && (
             <g stroke="#201d18" strokeLinecap="round">
               <path d="m39 28 11 10" strokeWidth="5" />
               <circle

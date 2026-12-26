@@ -23,6 +23,7 @@ import { explorerAddressUrl } from "@/lib/chains";
 import {
   ETHEREUM_CHAIN_ID,
   ethereumChainName,
+  expectedContract,
   isEthereumMainnet,
   lookalikeToken,
 } from "@/lib/recover-eth-tokens";
@@ -102,6 +103,13 @@ export function RecoverPanel({
   const [burnAck, setBurnAck] = useState(false);
   const [lookalikeAck, setLookalikeAck] = useState(false);
   const [walletChain, setWalletChain] = useState("");
+  const [providers, setProviders] = useState<
+    { name: string; provider: EthereumProvider }[]
+  >([]);
+  const [provider, setProvider] = useState<EthereumProvider | null>(null);
+  const [choosing, setChoosing] = useState(false);
+  const [connecting, setConnecting] = useState(false);
+  const [connectionError, setConnectionError] = useState("");
   const live = scan.mode === "live";
   useEffect(() => {
     setReport(null);
@@ -113,27 +121,60 @@ export function RecoverPanel({
     if (scan.mode === "live" && scan.chain !== "bitcoin") void load();
   }, [scan.address, scan.mode, scan.chain]);
   useEffect(() => {
-    if (scan.chain !== "ethereum" || !window.ethereum) return;
-    const provider = window.ethereum;
-    const readChain = () => {
-      void provider
-        .request({ method: "eth_chainId" })
-        .then((chainId) => setWalletChain(String(chainId)))
-        .catch(() => setWalletChain(""));
-    };
-    readChain();
-    const changed = (accounts: unknown) => {
-      setWallet(Array.isArray(accounts) ? String(accounts[0] ?? "") : "");
+    if (scan.chain !== "ethereum") return;
+    // Discover extensions without asking any of them for an account or network.
+    function announce(event: Event) {
+      const detail = (event as CustomEvent).detail;
+      if (
+        typeof detail?.provider?.request !== "function" ||
+        typeof detail.info?.name !== "string"
+      )
+        return;
+      const name = detail.info.name
+        .replace(/[\u202a-\u202e\u2066-\u2069]/g, "")
+        .trim()
+        .slice(0, 50);
+      if (!name) return;
+      setProviders((old) =>
+        old.some((item) => item.provider === detail.provider)
+          ? old
+          : [...old, { name, provider: detail.provider }],
+      );
+    }
+    window.addEventListener("eip6963:announceProvider", announce);
+    window.dispatchEvent(new Event("eip6963:requestProvider"));
+    return () =>
+      window.removeEventListener("eip6963:announceProvider", announce);
+  }, [scan.chain]);
+  useEffect(() => {
+    if (!provider) return;
+    const resetReview = () => {
       setReview(false);
       setLookalikeAck(false);
+      setConnectionError("");
+    };
+    const changed = (accounts: unknown) => {
+      setWallet(Array.isArray(accounts) ? String(accounts[0] ?? "") : "");
+      resetReview();
+    };
+    const network = (chain: string) => {
+      setWalletChain(String(chain));
+      resetReview();
+    };
+    const disconnected = () => {
+      changed([]);
+      setProvider(null);
+      setWalletChain("");
     };
     provider.on?.("accountsChanged", changed);
-    provider.on?.("chainChanged", readChain);
+    provider.on?.("chainChanged", network);
+    provider.on?.("disconnect", disconnected);
     return () => {
-      provider.removeListener?.("chainChanged", readChain);
       provider.removeListener?.("accountsChanged", changed);
+      provider.removeListener?.("chainChanged", network);
+      provider.removeListener?.("disconnect", disconnected);
     };
-  }, [scan.chain, wallet]);
+  }, [provider]);
   useEffect(() => {
     if (
       !report ||
@@ -181,7 +222,7 @@ export function RecoverPanel({
           return;
         }
         setApprovalPause(
-          "Provider unavailable. Approval history is incomplete.",
+          "We couldn’t load older permissions. Resume checks to try again.",
         );
       }
     }
@@ -281,24 +322,64 @@ export function RecoverPanel({
     }
   }
 
+  async function connectEthereum(extension: EthereumProvider) {
+    setConnecting(true);
+    setConnectionError("");
+    setReview(false);
+    setLookalikeAck(false);
+    setProvider(null);
+    setWallet("");
+    setWalletChain("");
+    try {
+      const accounts = await extension.request({
+        method: "eth_requestAccounts",
+      });
+      if (!Array.isArray(accounts) || !/^0x[0-9a-f]{40}$/i.test(accounts[0]))
+        throw new Error();
+      const chain = await extension.request({ method: "eth_chainId" });
+      setProvider(extension);
+      setWallet(accounts[0]);
+      setWalletChain(String(chain));
+      setChoosing(false);
+    } catch (error) {
+      setConnectionError(
+        (error as { code?: number })?.code === 4001
+          ? "Connection cancelled. You can still browse permissions."
+          : "Couldn’t connect. Choose an Ethereum account in your wallet app, then try again. A Solana-only account won’t work here.",
+      );
+    } finally {
+      setConnecting(false);
+    }
+  }
+  async function switchNetwork() {
+    if (!provider) return;
+    setConnecting(true);
+    setConnectionError("");
+    setReview(false);
+    try {
+      await provider.request({
+        method: "wallet_switchEthereumChain",
+        params: [{ chainId: ETHEREUM_CHAIN_ID }],
+      });
+      const chain = String(await provider.request({ method: "eth_chainId" }));
+      setWalletChain(chain);
+      if (!isEthereumMainnet(chain)) throw new Error();
+    } catch {
+      setConnectionError(
+        "Switch to Ethereum Mainnet in your wallet, then reconnect here. No permissions were changed.",
+      );
+    } finally {
+      setConnecting(false);
+    }
+  }
   async function connect() {
     onError("");
+    if (scan.chain === "ethereum") {
+      setConnectionError("");
+      setChoosing(!choosing);
+      return;
+    }
     try {
-      if (scan.chain === "ethereum") {
-        if (!window.ethereum)
-          throw new Error(
-            "Install an Ethereum wallet such as MetaMask to revoke approvals.",
-          );
-        const accounts = (await window.ethereum.request({
-          method: "eth_requestAccounts",
-        })) as string[];
-        setWallet(accounts[0] ?? "");
-        const chainId = await window.ethereum.request({
-          method: "eth_chainId",
-        });
-        setWalletChain(String(chainId));
-        return;
-      }
       const provider = solanaProvider();
       if (!provider)
         throw new Error(
@@ -381,10 +462,16 @@ export function RecoverPanel({
       if (!chosen.length || chosen.length !== ids.length)
         throw new Error("Refresh and review the selection again.");
       if (scan.chain === "ethereum") {
-        const ethereum = window.ethereum;
+        const ethereum = provider;
         if (!ethereum) throw new Error("Connect an Ethereum wallet first.");
-        await ensureEthereumMainnet(ethereum);
-        setWalletChain(ETHEREUM_CHAIN_ID);
+        const network = String(
+          await ethereum.request({ method: "eth_chainId" }),
+        );
+        setWalletChain(network);
+        if (!isEthereumMainnet(network))
+          throw new Error(
+            "Switch to Ethereum and review your selection again.",
+          );
         for (const item of chosen) {
           setPhase("preparing");
           const prepared = await prepare([item]);
@@ -542,7 +629,7 @@ export function RecoverPanel({
 
   if (scan.chain !== "ethereum") return null;
   const groups = items.length
-    ? [{ title: "Stop unwanted spenders", items }]
+    ? [{ title: "Who can move your tokens", items }]
     : [];
   return (
     <section className="data-panel recover-panel">
@@ -550,8 +637,8 @@ export function RecoverPanel({
         <div>
           <h2>Revoke approvals</h2>
           <p>
-            Choose which permissions to remove. Check the contract and spender
-            before signing.
+            Choose which apps or addresses should lose access. Your tokens stay
+            in your wallet.
           </p>
         </div>
         <div className="recover-actions">
@@ -566,13 +653,62 @@ export function RecoverPanel({
           <button
             className="primary-button"
             onClick={connect}
-            disabled={acting || loading}
+            disabled={acting || loading || connecting}
+            aria-expanded={choosing}
           >
             <Wallet size={14} />
-            {wallet ? short(wallet, 4) : "Connect wallet"}
+            {choosing
+              ? "Close wallet list"
+              : wallet
+                ? "Change wallet"
+                : "Connect Ethereum wallet"}
           </button>
         </div>
       </div>
+      {choosing && (
+        <div className="eth-chooser">
+          <strong>Choose an Ethereum wallet</strong>
+          <p>
+            In the extension, select {short(scan.address, 6)} on Ethereum
+            Mainnet. A Solana-only account can’t remove these permissions.
+          </p>
+          {providers.length ? (
+            providers.map(({ name, provider }, i) => (
+              <button
+                key={i}
+                className="secondary-button"
+                disabled={connecting || acting}
+                onClick={() => connectEthereum(provider)}
+              >
+                {name}
+              </button>
+            ))
+          ) : window.ethereum ? (
+            <button
+              className="secondary-button"
+              disabled={connecting || acting}
+              onClick={() => connectEthereum(window.ethereum!)}
+            >
+              Use browser wallet
+            </button>
+          ) : (
+            <p>
+              No Ethereum wallet detected. Open this page in your wallet’s
+              browser or enable its extension and reload.
+            </p>
+          )}
+        </div>
+      )}
+      {connecting && (
+        <p className="recover-loading" role="status">
+          Check the request in your wallet…
+        </p>
+      )}
+      {connectionError && (
+        <p className="recover-warning" role="alert">
+          {connectionError}
+        </p>
+      )}
       {loading && (
         <p role="status" className="recover-loading">
           Reading approvals…
@@ -582,9 +718,9 @@ export function RecoverPanel({
         <ol className="recover-steps" aria-label="Recover progress">
           {(
             [
-              ["preparing", "Switch to Ethereum and prepare"],
-              ["signing", "Confirm one revoke in the wallet"],
-              ["sending", "Wait for that revoke to confirm"],
+              ["preparing", "Check permissions and prepare"],
+              ["signing", "Review the change in your wallet"],
+              ["sending", "Wait for Ethereum to confirm"],
               ["refreshing", "Reload the remaining approvals"],
             ] as const
           ).map(([key, label], index) => (
@@ -609,7 +745,7 @@ export function RecoverPanel({
                   <Fox mood="loading" />
                 )}
                 {endBlock === null
-                  ? "Reached block 0"
+                  ? "Reached the start of Ethereum history"
                   : approvalPause || acting
                     ? "Approval scan paused"
                     : "Checking approval history"}
@@ -617,10 +753,10 @@ export function RecoverPanel({
               <span>
                 {approvalPause ||
                   (endBlock === null
-                    ? "Review any missing checks below."
+                    ? "Check the notices below for any gaps."
                     : endBlock === "latest"
-                      ? "Starting at the latest block…"
-                      : "Remaining blocks 0–" +
+                      ? "Checking the newest permissions first…"
+                      : "Checking records before block " +
                         Number(endBlock).toLocaleString())}
               </span>
             </div>
@@ -650,43 +786,56 @@ export function RecoverPanel({
               <span>{chosen.length} selected</span>
             </div>
             <div>
-              <span>Wallet</span>
+              <span>{wallet ? short(wallet, 6) : "Wallet"}</span>
               <strong>
-                {matching
-                  ? "Connected and matching"
-                  : wallet
-                    ? "Connected wallet does not match"
-                    : "Not connected"}
+                {!wallet
+                  ? "Browsing only"
+                  : !matching
+                    ? "Different account"
+                    : wrongChain
+                      ? "Wrong network · " + ethereumChainName(walletChain)
+                      : "Connected on Ethereum"}
               </strong>
-              {!matching && <span>Connect the same wallet to sign.</span>}
-              {matching && wrongChain && (
-                <span>
-                  Wallet is on {ethereumChainName(walletChain)}. Revoke needs
-                  Ethereum.
-                </span>
-              )}
+              <span>
+                {!wallet
+                  ? "Connect only when you’re ready to remove access."
+                  : !matching
+                    ? "Choose " + short(scan.address, 6) + " in your wallet."
+                    : wrongChain
+                      ? "These permissions are on Ethereum Mainnet."
+                      : "This account matches the scanned address."}
+              </span>
             </div>
-            <button
-              className="primary-button"
-              disabled={
-                loading ||
-                acting ||
-                !matching ||
-                !selected.length ||
-                (lookalikes.length > 0 && !lookalikeAck)
-              }
-              onClick={() => setReview(true)}
-            >
-              {acting ? (
-                <LoaderCircle className="spin" size={14} />
-              ) : (
-                <ShieldCheck size={14} />
-              )}
-              Review selected
-            </button>
+            {matching && wrongChain ? (
+              <button
+                className="primary-button"
+                disabled={connecting || acting}
+                onClick={switchNetwork}
+              >
+                Switch to Ethereum
+              </button>
+            ) : (
+              <button
+                className="primary-button"
+                disabled={
+                  loading || acting || connecting || !chosen.length || review
+                }
+                onClick={() => {
+                  setReview(true);
+                  setChoosing(false);
+                  requestAnimationFrame(() =>
+                    document
+                      .querySelector<HTMLElement>(".approval-review")
+                      ?.focus(),
+                  );
+                }}
+              >
+                <ShieldCheck size={14} /> Review selected
+              </button>
+            )}
           </div>
           {review && (
-            <section className="approval-review">
+            <section className="approval-review" tabIndex={-1}>
               <h3>
                 Review {chosen.length} Ethereum{" "}
                 {chosen.length === 1 ? "transaction" : "transactions"}
@@ -698,10 +847,22 @@ export function RecoverPanel({
                 <ActionVisual key={item.id} item={item} />
               ))}
               <p>
-                Each request sends 0 ETH and costs network gas. A simulation
-                cannot guarantee how an unfamiliar contract will behave. Reject
-                any unexpected wallet prompt.
+                Your wallet will ask you to confirm each change separately. Each
+                costs an Ethereum network fee. Reject any request to send ETH or
+                grant new access.
               </p>
+              {lookalikes.length > 0 && (
+                <label className="recover-burn-ack">
+                  <input
+                    type="checkbox"
+                    disabled={acting || loading}
+                    checked={lookalikeAck}
+                    onChange={(event) => setLookalikeAck(event.target.checked)}
+                  />
+                  I checked the full addresses. These tokens use familiar names
+                  but have different contracts.
+                </label>
+              )}
               <button
                 className="secondary-button"
                 onClick={() => setReview(false)}
@@ -710,10 +871,29 @@ export function RecoverPanel({
               </button>{" "}
               <button
                 className="primary-button"
-                disabled={!matching || acting || loading || !chosen.length}
-                onClick={() => run(selected)}
+                disabled={
+                  acting ||
+                  loading ||
+                  connecting ||
+                  !chosen.length ||
+                  !!(
+                    matching &&
+                    (wrongChain || (lookalikes.length && !lookalikeAck))
+                  )
+                }
+                onClick={() => {
+                  if (matching) void run(selected);
+                  else {
+                    setChoosing(true);
+                    requestAnimationFrame(() =>
+                      document
+                        .querySelector(".eth-chooser")
+                        ?.scrollIntoView({ block: "center" }),
+                    );
+                  }
+                }}
               >
-                Continue to wallet
+                {matching ? "Continue to wallet" : "Choose Ethereum wallet"}
               </button>
             </section>
           )}
@@ -789,22 +969,10 @@ export function RecoverPanel({
                 : "Nothing recoverable found in this scan."}
             </p>
           )}
-          {lookalikes.length > 0 && (
-            <label className="recover-burn-ack">
-              <input
-                type="checkbox"
-                disabled={acting || loading}
-                checked={lookalikeAck}
-                onChange={(event) => setLookalikeAck(event.target.checked)}
-              />
-              I checked the contract addresses. These symbols do not match the
-              expected token contracts.
-            </label>
-          )}
           <p className="recover-footnote">
-            Each revoke must confirm before the next one is sent.{" "}
+            Changes take effect after Ethereum confirms them.{" "}
             <a href={explorerAddressUrl(scan.chain, scan.address)}>
-              Open this wallet on the explorer
+              View wallet on Etherscan
             </a>
           </p>
         </>
@@ -841,55 +1009,17 @@ async function waitForEthereumReceipt(
   );
 }
 
-async function ensureEthereumMainnet(provider: EthereumProvider) {
-  const current = String(await provider.request({ method: "eth_chainId" }));
-  if (isEthereumMainnet(current)) return;
-  try {
-    await provider.request({
-      method: "wallet_switchEthereumChain",
-      params: [{ chainId: ETHEREUM_CHAIN_ID }],
-    });
-  } catch (cause) {
-    const code =
-      cause && typeof cause === "object" && "code" in cause
-        ? Number((cause as { code?: number }).code)
-        : 0;
-    if (code !== 4902)
-      throw new Error(
-        "Switch MetaMask to Ethereum before revoking. These approvals are on Ethereum, and the wallet is on " +
-          ethereumChainName(current) +
-          ".",
-      );
-    await provider.request({
-      method: "wallet_addEthereumChain",
-      params: [
-        {
-          chainId: ETHEREUM_CHAIN_ID,
-          chainName: "Ethereum Mainnet",
-          nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
-          rpcUrls: ["https://ethereum.publicnode.com"],
-          blockExplorerUrls: ["https://etherscan.io"],
-        },
-      ],
-    });
-  }
-  const next = String(await provider.request({ method: "eth_chainId" }));
-  if (!isEthereumMainnet(next))
-    throw new Error(
-      "The wallet is still not on Ethereum. Switch networks, then revoke again.",
-    );
-}
-
 function ActionVisual({ item }: { item: RecoverItem }) {
   const spender = item.spender ?? "";
   const name = spenderName(spender);
+  const mismatch = lookalikeToken(item.symbol, item.mint || item.account);
   const action = item.tokenId
     ? "Clear permission on NFT #" + item.tokenId
     : item.kind === "operator"
       ? "Remove collection-wide access"
       : item.kind === "permit2"
-        ? "Set Permit2 allowance to zero"
-        : "Set token allowance to zero";
+        ? "Remove spending permission through Permit2"
+        : "Remove spending permission";
   const label = (item.symbol || item.name || "Unnamed asset")
     .replace(/[\u202a-\u202e\u2066-\u2069]/g, "")
     .slice(0, 60);
@@ -900,7 +1030,9 @@ function ActionVisual({ item }: { item: RecoverItem }) {
           <bdi>{label}</bdi>
         </strong>{" "}
         · {action}
-        {item.unlimited && <span className="allowance-tag">Unlimited</span>}
+        {item.unlimited && (
+          <span className="allowance-tag">Currently unlimited</span>
+        )}
         {item.allowance && !item.unlimited && (
           <small> · Current allowance {item.allowance} base units</small>
         )}
@@ -911,8 +1043,21 @@ function ActionVisual({ item }: { item: RecoverItem }) {
         }
         address={item.account}
       />
+      {mismatch && (
+        <div className="contract-comparison">
+          <strong>Different token with the same symbol</strong>
+          <p>
+            The contract above differs from the usual {label} contract. Only the
+            permission above will change.
+          </p>
+          <AddressLine
+            title={label + " for comparison"}
+            address={expectedContract(item.symbol)}
+          />
+        </div>
+      )}
       <AddressLine
-        title={"Spender · " + (name || "Unknown")}
+        title={"Has access · " + (name || "Unknown address")}
         address={spender}
       />
       {item.kind === "permit2" && (

@@ -14,8 +14,12 @@ export function isEthereumMainnet(chainId: string) {
   return normalized === "0x1" || normalized === "1";
 }
 
+export function expectedContract(symbol?: string) {
+  return CANONICAL_TOKENS[(symbol || "").trim().toUpperCase()];
+}
+
 export function lookalikeToken(symbol?: string, mint?: string) {
-  const canonical = CANONICAL_TOKENS[(symbol || "").trim().toUpperCase()];
+  const canonical = expectedContract(symbol);
   if (!canonical || !mint || !mint.startsWith("0x")) return false;
   return mint.toLowerCase() !== canonical;
 }
