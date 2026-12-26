@@ -722,86 +722,88 @@ export function Atlas() {
         )}
         {!scan && !loading && (
           <section className="intro">
-            <h1>Explore a wallet</h1>
-            <p>See what a wallet holds and where the money went.</p>
-            <div className="address-guide">
-              <label htmlFor="wallet-address">Public wallet address</label>
-              <button type="button" onClick={() => setDialog("help")}>
-                Where’s my address?
-              </button>
-            </div>
-            <form onSubmit={submit} className="lookup">
-              {detectedChain ? (
-                <Coin chain={detectedChain} />
-              ) : (
-                <Search size={22} />
-              )}
-              <input
-                ref={addressField}
-                id="wallet-address"
-                aria-label="Public wallet address"
-                placeholder="Paste or type an address"
-                aria-describedby={error ? "scan-error" : "scan-help"}
-                aria-invalid={!!error && !detectedChain}
-                value={input}
-                onChange={(e) => {
-                  setInput(e.target.value);
-                  setError("");
-                }}
-                spellCheck={false}
-                autoCapitalize="none"
-                autoComplete="off"
-                disabled={busy}
-              />
-              {input ? (
+            <h1>Wallet explorer</h1>
+            <p>
+              Check balances and trace transfers on Solana, Bitcoin and
+              Ethereum.
+            </p>
+            <form onSubmit={submit} className="address-panel">
+              <div className="address-row">
+                <div className="lookup">
+                  {detectedChain ? (
+                    <Coin chain={detectedChain} />
+                  ) : (
+                    <Search size={22} />
+                  )}
+                  <input
+                    ref={addressField}
+                    id="wallet-address"
+                    aria-label="Public wallet address"
+                    placeholder="Enter a public wallet address"
+                    aria-describedby={error ? "scan-error" : "scan-help"}
+                    aria-invalid={!!error && !detectedChain}
+                    value={input}
+                    onChange={(e) => {
+                      setInput(e.target.value);
+                      setError("");
+                    }}
+                    spellCheck={false}
+                    autoCapitalize="none"
+                    autoComplete="off"
+                    disabled={busy}
+                  />
+                  {input ? (
+                    <button
+                      type="button"
+                      aria-label="Clear address"
+                      className="paste"
+                      onClick={() => {
+                        setInput("");
+                        setError("");
+                        addressField.current?.focus();
+                      }}
+                    >
+                      <X size={18} />
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="paste"
+                      aria-label="Paste address"
+                      onClick={paste}
+                    >
+                      <Clipboard size={15} />
+                      <span>Paste</span>
+                    </button>
+                  )}
+                </div>
                 <button
-                  type="button"
-                  aria-label="Clear address"
-                  className="paste"
-                  onClick={() => {
-                    setInput("");
-                    setError("");
-                    addressField.current?.focus();
-                  }}
+                  type="submit"
+                  disabled={busy}
+                  className="primary-button scan-btn"
                 >
-                  <X size={18} />
+                  Scan wallet <ArrowRight size={19} />
                 </button>
-              ) : (
-                <button
-                  type="button"
-                  className="paste"
-                  aria-label="Paste address"
-                  onClick={paste}
-                >
-                  <Clipboard size={15} />
-                  <span>Paste</span>
-                </button>
-              )}
-              <button type="submit" disabled={busy} className="scan-btn">
-                Scan wallet <ArrowRight size={19} />
-              </button>
-            </form>
-            <div
-              id="scan-help"
-              className="chains"
-              aria-label="Supported networks"
-              aria-live="polite"
-            >
-              {Object.values(CHAINS).map((chain) => (
-                <span
-                  key={chain.id}
-                  className={
-                    detectedChain && detectedChain !== chain.id ? "dim" : ""
-                  }
-                >
-                  <Coin chain={chain.id} />
-                  {chain.name}
+              </div>
+              <div className="address-guide">
+                <span id="scan-help" aria-live="polite">
+                  {detectedChain ? (
+                    <>
+                      <Check size={16} />
+                      {CHAINS[detectedChain].name} detected
+                    </>
+                  ) : (
+                    <>
+                      <ShieldCheck size={16} />
+                      No wallet connection needed
+                    </>
+                  )}
                 </span>
-              ))}
-            </div>
-            <small className="read-only">
-              <ShieldCheck size={16} /> No wallet connection needed
-            </small>
+                <button type="button" onClick={() => setDialog("help")}>
+                  <HelpCircle size={15} /> Where’s my address?
+                </button>
+              </div>
+            </form>
           </section>
         )}
         {error && (
@@ -1735,8 +1737,8 @@ export function Atlas() {
           </div>
         )}
       </main>
+      {!scan && <div className="ranges" aria-hidden="true" />}
 
-      {!scan && <div className="landscape" aria-hidden="true" />}
       {notice && (
         <div className="toast" role="status">
           <Info size={15} />

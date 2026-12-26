@@ -1,6 +1,8 @@
+import { useId } from "react";
 import type { ChainId } from "@/lib/chains";
 
 export function Coin({ chain }: { chain: ChainId }) {
+  const gradient = useId();
   return (
     <svg viewBox="0 0 32 32" width="21" height="21" aria-hidden="true">
       {chain === "ethereum" ? (
@@ -22,12 +24,12 @@ export function Coin({ chain }: { chain: ChainId }) {
       ) : (
         <>
           <circle cx="16" cy="16" r="16" fill="#181820" />
-          <linearGradient id="sol" x1="0" x2=".25" y1="1" y2="0">
+          <linearGradient id={gradient} x1="0" x2=".25" y1="1" y2="0">
             <stop stopColor="#a455ff" />
             <stop offset="1" stopColor="#42ffd2" />
           </linearGradient>
           <path
-            fill="url(#sol)"
+            fill={`url(#${gradient})`}
             d="M10 8h16l-4 4H6zm-4 6h16l4 4H10zm4 6h16l-4 4H6z"
           />
         </>
