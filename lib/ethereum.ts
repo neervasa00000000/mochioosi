@@ -309,7 +309,7 @@ export async function scanEthereum(address: string): Promise<Scan> {
           decimals: Number.isFinite(decimals) ? decimals : 18,
           price: tokenPrice,
           value: tokenPrice === null ? null : parsed.amount * tokenPrice,
-          kind: parsed.amount === 1 && decimals === 0 ? "nft" : "token",
+          kind: "token",
         });
       }
       if ((info?.tokens?.length ?? 0) >= 100)

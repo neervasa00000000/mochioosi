@@ -39,6 +39,7 @@ import {
   historyDate,
 } from "@/lib/history";
 import { Coin, Fox } from "./marks";
+import { Holdings } from "./holdings";
 import { RecoverPanel } from "./recover";
 
 const Investigation = dynamic(
@@ -1637,6 +1638,7 @@ export function Atlas() {
                     </div>
                   </div>
                 </div>
+                <Holdings key={scan.address} address={scan.address} chain={scan.chain}/>
                 <div
                   className="table-scroll compact-assets"
                   tabIndex={0}
@@ -1692,7 +1694,7 @@ export function Atlas() {
                 </div>
                 {!filteredAssets.length && (
                   <p className="empty-message">
-                    No matching assets in this scan.
+                    No matching balances in the main asset table.
                   </p>
                 )}
               </section>

@@ -1,3 +1,4 @@
+import { mediaHosts } from "./lib/artwork";
 import { NextResponse, type NextRequest } from "next/server";
 
 export function proxy(request: NextRequest) {
@@ -10,7 +11,8 @@ export function proxy(request: NextRequest) {
       "' 'strict-dynamic'" +
       (dev ? " 'unsafe-eval'" : ""),
     "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data: blob:",
+    "img-src 'self' data: blob: " +
+      mediaHosts.map((host) => "https://" + host).join(" "),
     "connect-src 'self'" + (dev ? " ws: wss:" : ""),
     "object-src 'none'",
     "frame-src 'none'",

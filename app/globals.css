@@ -2512,3 +2512,15 @@ body:has(.invest-full:not([hidden] *)){overflow:hidden}
 .scan-privacy { margin: 18px auto 0; color: var(--muted); font-size: 13px; }
 .scan-privacy summary { cursor: pointer; }
 .scan-privacy p { max-width: 52ch; margin: 10px auto; font-size: 14px; }
+
+.holdings { padding: 20px; border-top: 1px solid var(--line); }
+.holdings h3 { font-size: 18px; }
+.holdings p,.holdings small { color: var(--muted); }
+.holdings .recover-actions { justify-content:flex-start; margin:12px 0; }
+.holding { display:grid; grid-template-columns:2fr 1fr 1fr; gap:12px; padding:12px 0; border-bottom:1px solid var(--line); overflow-wrap:anywhere; }
+.holding small { display:block; }
+@media(max-width:600px){.holding { grid-template-columns:1fr; gap:4px; }}
+
+.holding-identity { display:flex; align-items:center; gap:12px; min-width:0; }
+.holding-art,.holding-placeholder { flex:none; width:80px; height:80px; object-fit:contain; border-radius:6px; background:var(--surface-muted); }
+.holding-placeholder { display:grid; place-items:center; color:var(--muted); }

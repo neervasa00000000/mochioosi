@@ -240,7 +240,7 @@ export async function scanBitcoin(address: string): Promise<Scan> {
         warnings,
         completeness: {
           assets:
-            "Confirmed and mempool UTXO balance in BTC. Token overlays such as Ordinals and Runes are outside this scan.",
+            "Confirmed and mempool UTXO balance in BTC. Assets lists indexed Runes, BRC-20 tokens and inscriptions separately.",
           history:
             "Confirmed address transactions plus the first mempool page. The confirmed count is checked against the initial address summary.",
           network:
