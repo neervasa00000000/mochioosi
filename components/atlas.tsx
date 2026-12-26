@@ -199,7 +199,7 @@ export function Atlas() {
       );
     });
     if (!response.ok) {
-      throw new Error(payload.error || "The request could not be completed.");
+      throw new Error(response.status === 429 ? "Too many requests. Wait a minute and try again." : "The data provider couldn’t complete this request. Try again shortly.");
     }
     return payload;
   }
@@ -225,14 +225,36 @@ export function Atlas() {
     setCopied(false);
     window.scrollTo(0, 0);
   }
-  async function investigate(address: string) {
-    if (busy) return;
+  function setAddressLink(address: string) {
+    const url = new URL(window.location.href);
+    if (address) url.searchParams.set("address", address);
+    else url.searchParams.delete("address");
+    if (url.href !== window.location.href) window.history.pushState(null, "", url);
+  }
+
+  useEffect(() => {
+    function restore() {
+      controller.current?.abort();
+      setScan(null);
+      setLoading(false);
+      setError("");
+      setInput("");
+      const address = new URLSearchParams(window.location.search).get("address");
+      if (address !== null) void investigate(address, true);
+    }
+    restore();
+    window.addEventListener("popstate", restore);
+    return () => { window.removeEventListener("popstate", restore); controller.current?.abort(); };
+  }, []);
+
+  async function investigate(address: string, fromLink = false) {
+    if (busy && !fromLink) return;
     address = address.trim();
     setInput(address);
     if (!validAddress(address)) {
       setError(
         address
-          ? addressError()
+          ? addressError(address)
           : "Paste the public address from your wallet’s Receive screen.",
       );
       addressField.current?.focus();
@@ -249,6 +271,7 @@ export function Atlas() {
         abort.signal,
       );
       if (abort.signal.aborted) return;
+      if (!fromLink) setAddressLink(result.address);
       openScan(result);
     } catch (cause) {
       if (!abort.signal.aborted) {
@@ -443,6 +466,7 @@ export function Atlas() {
 
   function reset() {
     if (expanding) return;
+    setAddressLink("");
     controller.current?.abort();
     setLoading(false);
     window.scrollTo(0, 0);
@@ -499,15 +523,17 @@ export function Atlas() {
     }
   }
 
-  function exportScan() {
+  function exportScan(format: "json" | "csv") {
     if (!scan) return;
-    const blob = new Blob([JSON.stringify(scan, null, 2)], {
-      type: "application/json",
+    const rows = [["Transaction", "Time (UTC)", "Status", "Description"], ...scan.activities.map(tx => [tx.signature, tx.timestamp ? new Date(tx.timestamp*1000).toISOString() : "", tx.status, tx.description])];
+    const csv = () => rows.map(row => row.map(value => '"' + (/^[=+@\-\s]/.test(value) ? "'" : "") + value.replaceAll('"','""') + '"').join(",")).join("\r\n");
+    const blob = new Blob([format === "csv" ? csv() : JSON.stringify(scan, null, 2)], {
+      type: format === "csv" ? "text/csv;charset=utf-8" : "application/json",
     });
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
     anchor.href = url;
-    anchor.download = "mochioosi-" + scan.address.slice(0, 8) + ".json";
+    anchor.download = "mochioosi-" + scan.address.slice(0, 8) + "." + format;
     anchor.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
@@ -724,8 +750,7 @@ export function Atlas() {
           <section className="intro">
             <h1>Wallet explorer</h1>
             <p>
-              Check balances and trace transfers on Solana, Bitcoin and
-              Ethereum.
+              See balances, activity and direct connections on Solana, Bitcoin and Ethereum.
             </p>
             <form onSubmit={submit} className="address-panel">
               <div className="address-row">
@@ -795,7 +820,7 @@ export function Atlas() {
                   ) : (
                     <>
                       <ShieldCheck size={16} />
-                      No wallet connection needed
+                      No wallet connection needed to scan
                     </>
                   )}
                 </span>
@@ -804,6 +829,7 @@ export function Atlas() {
                 </button>
               </div>
             </form>
+            <details className="scan-privacy"><summary>What can I do with a public address?</summary><p>Scan without signing up. Enter only a public address. Keep private keys and recovery phrases private. To recover SOL deposits or remove Ethereum spending permissions, connect the matching wallet and review each change before signing.</p></details>
           </section>
         )}
         {error && (
@@ -853,8 +879,10 @@ export function Atlas() {
               <div className="wallet-bar-actions">
                 <button
                   type="button"
-                  className={"secondary-button" + (isSaved ? " active" : "")}
-                  onClick={toggleSave}
+                  className="secondary-button"
+                  onClick={async () => { try { await navigator.clipboard.writeText(window.location.href); setNotice("Wallet link copied."); } catch { setNotice("Copy the link from your browser’s address bar."); } }}
+                ><Copy size={14}/> Copy link</button>
+                <button type="button" className={"secondary-button" + (isSaved ? " active" : "")} onClick={toggleSave}
                 >
                   <Bookmark size={14} />
                   <span>{isSaved ? "Saved" : "Save"}</span>
@@ -862,10 +890,12 @@ export function Atlas() {
                 <button
                   type="button"
                   className="secondary-button"
-                  onClick={exportScan}
+                  onClick={() => exportScan("json")}
                 >
                   <Download size={14} />
                   <span>Export JSON</span>
+                </button>
+                <button type="button" className="secondary-button" onClick={() => exportScan("csv")}><Download size={14}/> Activity CSV
                 </button>
                 <button
                   type="button"
@@ -1149,6 +1179,7 @@ export function Atlas() {
                         )}
                       </summary>
                       <div className="coverage-body">
+                        <p>Source · {scan.provider}</p><p>Scanned · {new Date(scan.scannedAt).toLocaleString()}</p>
                         {Object.entries(scan.completeness).map(
                           ([key, value]) => (
                             <p key={key}>

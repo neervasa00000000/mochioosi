@@ -2508,3 +2508,7 @@ body:has(.invest-full:not([hidden] *)){overflow:hidden}
 }
 .contract-comparison p { margin: 3px 0 6px; }
 .approval-address a { text-wrap: balance; }
+
+.scan-privacy { margin: 18px auto 0; color: var(--muted); font-size: 13px; }
+.scan-privacy summary { cursor: pointer; }
+.scan-privacy p { max-width: 52ch; margin: 10px auto; font-size: 14px; }

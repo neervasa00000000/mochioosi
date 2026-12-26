@@ -169,6 +169,8 @@ export function validCursor(value: string | null, chain?: ChainId | null) {
   return false;
 }
 
-export function addressError() {
+export function addressError(input = "") {
+  if (/\.(eth|sol)$/i.test(input)) return "Copy the public address from your wallet’s Receive screen. Name lookup is unavailable here.";
+  if (/^(0x)?[0-9a-f]{64}$/i.test(input)) return "This looks like a transaction ID. Paste the wallet address that sent or received the transfer.";
   return "Enter a valid Solana, Bitcoin, or Ethereum address.";
 }

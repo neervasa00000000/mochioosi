@@ -15,7 +15,10 @@ const mono = IBM_Plex_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "mochioosi",
+  metadataBase: new URL("https://mochioosi.vercel.app"),
+  alternates: {canonical: "/"},
+  openGraph: {title: "Mochioosi wallet explorer", description: "Explore public wallet balances, activity and connections.", images: ["/ranges.webp"]},
+  title: "Mochioosi — Solana, Bitcoin & Ethereum wallet explorer",
   icons: { icon: { url: "/mochi.svg", type: "image/svg+xml" } },
   description:
     "Explore Solana, Bitcoin and Ethereum wallet assets, trace transfers and inspect connected addresses with transparent on-chain evidence.",
