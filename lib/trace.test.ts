@@ -45,6 +45,21 @@ test("zero and system addresses end a trace", () => {
     terminalAddress("ethereum", "0x0000000000000000000000000000000000000000"),
     true,
   );
-  assert.equal(terminalLabel("solana", "11111111111111111111111111111111"), "the system program");
-  assert.equal(terminalAddress("bitcoin", "bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh"), false);
+  assert.equal(
+    terminalLabel("solana", "11111111111111111111111111111111"),
+    "the system program",
+  );
+  assert.equal(
+    terminalAddress("bitcoin", "bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh"),
+    false,
+  );
+});
+
+test("an unknown time or same timestamp cannot establish a later hop", () => {
+  const legs = legsFor("b", [
+    tx,
+    { ...tx, timestamp: null, signature: "missing" },
+  ]);
+  assert.deepEqual(outgoingAfter(legs, "b", "ETH", 100), []);
+  assert.deepEqual(outgoingAfter(legs, "b", "ETH", null), []);
 });

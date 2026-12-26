@@ -110,7 +110,7 @@ export async function simulateEthereumCall(
     "https://ethereum.publicnode.com",
     "https://mainnet.gateway.tenderly.co",
   ].filter((value): value is string => Boolean(value));
-  let sawProvider = false;
+
   for (const url of endpoints) {
     try {
       const response = await safeFetch(url, {
@@ -143,7 +143,12 @@ export async function simulateEthereumCall(
           };
         continue;
       }
-      sawProvider = true;
+      if (typeof payload.result !== "string") continue;
+      if (payload.result !== "0x" && !/^0x0{63}1$/i.test(payload.result))
+        return {
+          ok: false as const,
+          reason: "Contract did not return a successful result.",
+        };
       return { ok: true as const };
     } catch (error) {
       if (isRevert(error))
@@ -153,9 +158,10 @@ export async function simulateEthereumCall(
         };
     }
   }
-  return sawProvider
-    ? { ok: true as const }
-    : { ok: true as const, unchecked: true as const };
+  return {
+    ok: false as const,
+    reason: "Simulation unavailable. Refresh before signing.",
+  };
 }
 
 async function ethplorer<T>(path: string): Promise<T> {
@@ -683,12 +689,12 @@ async function verifyApprovals(
     item.actionable = false;
     item.detail =
       (item.name || item.symbol || "This contract") +
-      " rejects the revoke: " +
+      " · " +
       simulated.reason +
       ".";
     warnings.push(
       (item.symbol || item.name || "One collection") +
-        " rejects this revoke, so it is listed and not sent.",
+        " could not pass the simulation check.",
     );
   }
   const uniqueWarnings = [...new Set(warnings)];

@@ -10,7 +10,7 @@ export const maxDuration = 60;
 
 export async function GET(request: Request) {
   const raw = new URL(request.url).searchParams.get("address") ?? "";
-  const chain = detectChain(raw);
+  const chain = raw.length<=90?detectChain(raw):null;
   const end = new URL(request.url).searchParams.get("toBlock");
   if (
     !chain ||
@@ -19,7 +19,7 @@ export async function GET(request: Request) {
       (chain !== "ethereum" || !/^(latest|[0-9]{1,8})$/.test(end)))
   )
     return NextResponse.json({ error: addressError() }, { status: 400 });
-  const release = admit();
+  const release = await admit(request);
   if (!release)
     return NextResponse.json(
       { error: "The scanner is busy. Please retry in a moment." },

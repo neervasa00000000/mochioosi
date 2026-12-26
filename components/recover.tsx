@@ -1,11 +1,18 @@
 "use client";
 
+import {
+  reviewedCalls,
+  reviewedSolana,
+  permissionRead,
+  permissionValue,
+} from "@/lib/review";
+import { PERMIT2, spenderName } from "@/lib/recover-eth-spenders";
 import { Fox } from "./marks";
 import { useEffect, useMemo, useState } from "react";
 import { Buffer } from "buffer";
 import { Transaction } from "@solana/web3.js";
 import {
-  ArrowRight,
+  ExternalLink,
   Check,
   LoaderCircle,
   ShieldCheck,
@@ -88,7 +95,7 @@ export function RecoverPanel({
   const [approvalPause, setApprovalPause] = useState("");
   const [report, setReport] = useState<Report | null>(null);
   const [loading, setLoading] = useState(false);
-  const [blocked, setBlocked] = useState<{ id: string; reason: string }[]>([]);
+  const [review, setReview] = useState(false);
   const [phase, setPhase] = useState<Phase>("idle");
   const [wallet, setWallet] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
@@ -100,6 +107,7 @@ export function RecoverPanel({
     setReport(null);
     setSelected([]);
     setBurnAck(false);
+    setReview(false);
     setLookalikeAck(false);
     setPhase("idle");
     if (scan.mode === "live" && scan.chain !== "bitcoin") void load();
@@ -114,8 +122,17 @@ export function RecoverPanel({
         .catch(() => setWalletChain(""));
     };
     readChain();
+    const changed = (accounts: unknown) => {
+      setWallet(Array.isArray(accounts) ? String(accounts[0] ?? "") : "");
+      setReview(false);
+      setLookalikeAck(false);
+    };
+    provider.on?.("accountsChanged", changed);
     provider.on?.("chainChanged", readChain);
-    return () => provider.removeListener?.("chainChanged", readChain);
+    return () => {
+      provider.removeListener?.("chainChanged", readChain);
+      provider.removeListener?.("accountsChanged", changed);
+    };
   }, [scan.chain, wallet]);
   useEffect(() => {
     if (
@@ -234,6 +251,7 @@ export function RecoverPanel({
           .slice(0, 80),
       );
       setBurnAck(false);
+      setReview(false);
       setLookalikeAck(false);
     } catch (cause) {
       if (scan.chain === "ethereum") {
@@ -249,6 +267,7 @@ export function RecoverPanel({
         setEndBlock("latest");
         setApprovalPause("");
         setSelected([]);
+        setReview(false);
         setLookalikeAck(false);
         return;
       }
@@ -298,6 +317,7 @@ export function RecoverPanel({
 
   function toggleSelection(ids: string[], checked: boolean) {
     setBurnAck(false);
+    setReview(false);
     setLookalikeAck(false);
     if (scan.chain === "solana") {
       setSelected((current) => selectActions(items, current, ids, checked));
@@ -339,44 +359,66 @@ export function RecoverPanel({
       onError("Confirm the lookalike token contracts before revoking them.");
       return;
     }
-    setBlocked([]);
+    setReview(false);
     setActing(true);
     setPhase("preparing");
     onError("");
     try {
-      const prepared = await readJson<{
-        transactions?: string[];
-        calls?: { to: string; data: string }[];
-        blocked?: { id: string; reason: string }[];
-      }>("/api/recover/prepare", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          address: scan.address,
-          itemIds: ids,
-          reviewed:
-            scan.chain === "solana" ? chosen.map(actionSnapshot) : undefined,
-        }),
-      });
-      setPhase("signing");
+      const prepare = (selection: RecoverItem[]) =>
+        readJson<{
+          chain: string;
+          transactions?: string[];
+          calls?: { id: string; to: string; data: string }[];
+        }>("/api/recover/prepare", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            address: scan.address,
+            itemIds: selection.map((item) => item.id),
+            reviewed: selection.map(actionSnapshot),
+          }),
+        });
+      if (!chosen.length || chosen.length !== ids.length)
+        throw new Error("Refresh and review the selection again.");
       if (scan.chain === "ethereum") {
-        if (!window.ethereum)
-          throw new Error("Connect an Ethereum wallet first.");
-        await ensureEthereumMainnet(window.ethereum);
+        const ethereum = window.ethereum;
+        if (!ethereum) throw new Error("Connect an Ethereum wallet first.");
+        await ensureEthereumMainnet(ethereum);
         setWalletChain(ETHEREUM_CHAIN_ID);
-        if (prepared.blocked?.length) {
-          setBlocked(prepared.blocked);
-          onNotice(
-            prepared.blocked.length +
-              " selected revoke" +
-              (prepared.blocked.length === 1 ? "" : "s") +
-              " would fail on chain and " +
-              (prepared.blocked.length === 1 ? "was" : "were") +
-              " not sent.",
-          );
-        }
-        for (const call of prepared.calls ?? []) {
-          const hash = (await window.ethereum.request({
+        for (const item of chosen) {
+          setPhase("preparing");
+          const prepared = await prepare([item]);
+          if (prepared.chain !== "ethereum")
+            throw new Error("Unexpected network.");
+          const [call] = reviewedCalls([item], prepared.calls);
+          const read = async () =>
+            permissionValue(
+              item,
+              await ethereum.request({
+                method: "eth_call",
+                params: [permissionRead(item, scan.address), "latest"],
+              }),
+            );
+          const expected = item.tokenId
+            ? BigInt(item.spender!)
+            : item.kind === "operator"
+              ? 1n
+              : BigInt(item.allowance!);
+          if ((await read()) !== expected)
+            throw new Error("Approval changed. Refresh and review again.");
+          const accounts = await ethereum.request({ method: "eth_accounts" });
+          if (
+            !Array.isArray(accounts) ||
+            String(accounts[0]).toLowerCase() !== scan.address ||
+            !isEthereumMainnet(
+              String(await ethereum.request({ method: "eth_chainId" })),
+            )
+          )
+            throw new Error(
+              "Account or network changed. Reconnect the scanned Ethereum wallet.",
+            );
+          setPhase("signing");
+          const hash = (await ethereum.request({
             method: "eth_sendTransaction",
             params: [
               {
@@ -388,40 +430,66 @@ export function RecoverPanel({
               },
             ],
           })) as string;
-          onNotice("Revoke submitted: " + short(hash, 6));
+          if (!/^0x[\da-f]{64}$/i.test(hash))
+            throw new Error(
+              "No valid receipt hash returned. Check your wallet before retrying.",
+            );
+          onNotice("Revoke submitted · " + short(hash, 6));
           setPhase("sending");
-          await waitForEthereumReceipt(window.ethereum, hash);
+          await waitForEthereumReceipt(ethereum, hash);
+          if (
+            !isEthereumMainnet(
+              String(await ethereum.request({ method: "eth_chainId" })),
+            ) ||
+            (await read()) !== 0n
+          )
+            throw new Error(
+              "Transaction mined. Could not confirm that permission was cleared. Check your wallet before retrying.",
+            );
           onNotice("Revoke confirmed: " + short(hash, 6));
           setPhase("signing");
         }
       } else {
         const provider = solanaProvider();
         if (!provider) throw new Error("Connect a Solana wallet first.");
-        for (const encoded of prepared.transactions ?? []) {
+        const prepared = await prepare(chosen);
+        if (prepared.chain !== "solana") throw new Error("Unexpected network.");
+        for (const encoded of reviewedSolana(
+          scan.address,
+          chosen,
+          prepared.transactions,
+        )) {
           setPhase("signing");
           const transaction = Transaction.from(Buffer.from(encoded, "base64"));
-          if (
-            provider.publicKey &&
-            provider.publicKey.toString() !== scan.address
-          ) {
-            setWallet(provider.publicKey.toString());
+          if (provider.publicKey?.toString() !== scan.address) {
+            setWallet(provider.publicKey?.toString() ?? "");
             throw new Error(
               "Your wallet account changed. Reconnect the scanned address.",
             );
           }
+          const reviewed = transaction.serializeMessage();
           const signed = await provider.signTransaction(transaction);
+          if (!Buffer.from(reviewed).equals(signed.serializeMessage()))
+            throw new Error(
+              "The signed instructions changed. Submission cancelled.",
+            );
           setPhase("sending");
-          const sent = await readJson<{ signature: string }>(
-            "/api/recover/send",
-            {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                address: scan.address,
-                signedTransaction: signed.serialize().toString("base64"),
-              }),
-            },
-          );
+          const sent = await readJson<{
+            signature: string;
+            confirmed: boolean;
+          }>("/api/recover/send", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              address: scan.address,
+              signedTransaction: signed.serialize().toString("base64"),
+            }),
+          });
+          if (!sent.confirmed)
+            throw new Error(
+              "Submitted, awaiting Solana confirmation. Check this signature before retrying · " +
+                sent.signature,
+            );
           onNotice("Confirmed recover transaction " + short(sent.signature, 6));
         }
       }
@@ -481,7 +549,10 @@ export function RecoverPanel({
       <div className="panel-heading">
         <div>
           <h2>Revoke approvals</h2>
-          <p>The spender loses access. Tokens and NFTs stay in the wallet.</p>
+          <p>
+            Choose which permissions to remove. Check the contract and spender
+            before signing.
+          </p>
         </div>
         <div className="recover-actions">
           <button
@@ -604,22 +675,48 @@ export function RecoverPanel({
                 !selected.length ||
                 (lookalikes.length > 0 && !lookalikeAck)
               }
-              onClick={() => run(selected)}
+              onClick={() => setReview(true)}
             >
               {acting ? (
                 <LoaderCircle className="spin" size={14} />
               ) : (
                 <ShieldCheck size={14} />
               )}
-              Revoke selected
+              Review selected
             </button>
           </div>
-          {blocked.map(({ id, reason }) => (
-            <p className="recover-warning" key={id}>
-              Revoke skipped for{" "}
-              {items.find((item) => item.id === id)?.account ?? id}. {reason}
-            </p>
-          ))}
+          {review && (
+            <section className="approval-review">
+              <h3>
+                Review {chosen.length} Ethereum{" "}
+                {chosen.length === 1 ? "transaction" : "transactions"}
+              </h3>
+              <p>
+                Wallet <bdi className="mono">{scan.address}</bdi>
+              </p>
+              {chosen.map((item) => (
+                <ActionVisual key={item.id} item={item} />
+              ))}
+              <p>
+                Each request sends 0 ETH and costs network gas. A simulation
+                cannot guarantee how an unfamiliar contract will behave. Reject
+                any unexpected wallet prompt.
+              </p>
+              <button
+                className="secondary-button"
+                onClick={() => setReview(false)}
+              >
+                Back
+              </button>{" "}
+              <button
+                className="primary-button"
+                disabled={!matching || acting || loading || !chosen.length}
+                onClick={() => run(selected)}
+              >
+                Continue to wallet
+              </button>
+            </section>
+          )}
           {report.warnings.map((warning) => (
             <p className="recover-warning" key={warning}>
               {warning}
@@ -700,8 +797,8 @@ export function RecoverPanel({
                 checked={lookalikeAck}
                 onChange={(event) => setLookalikeAck(event.target.checked)}
               />
-              I understand the selected lookalike contracts are not the real
-              tokens. Revoking only sets those allowances to 0 and sends 0 ETH.
+              I checked the contract addresses. These symbols do not match the
+              expected token contracts.
             </label>
           )}
           <p className="recover-footnote">
@@ -731,9 +828,9 @@ async function waitForEthereumReceipt(
       params: [hash],
     })) as { status?: string } | null;
     if (receipt) {
-      if (receipt.status === "0x0" || receipt.status === "0")
+      if (receipt.status !== "0x1" && receipt.status !== "1")
         throw new Error(
-          "The revoke was mined but failed. The approval is still live.",
+          "No successful revoke receipt. Check the transaction before retrying.",
         );
       return;
     }
@@ -784,114 +881,62 @@ async function ensureEthereumMainnet(provider: EthereumProvider) {
 }
 
 function ActionVisual({ item }: { item: RecoverItem }) {
-  const visual = item.actionable
-    ? visualFor(item)
-    : {
-        fromTitle: "Approval still live",
-        fromDetail: item.detail,
-        toTitle: "Revoke blocked",
-        toDetail: "The contract rejects this change, so no transaction is sent",
-      };
+  const spender = item.spender ?? "";
+  const name = spenderName(spender);
+  const action = item.tokenId
+    ? "Clear permission on NFT #" + item.tokenId
+    : item.kind === "operator"
+      ? "Remove collection-wide access"
+      : item.kind === "permit2"
+        ? "Set Permit2 allowance to zero"
+        : "Set token allowance to zero";
+  const label = (item.symbol || item.name || "Unnamed asset")
+    .replace(/[\u202a-\u202e\u2066-\u2069]/g, "")
+    .slice(0, 60);
   return (
-    <div className="recover-flow" title={item.detail}>
-      <FlowNode title={visual.fromTitle} detail={visual.fromDetail} />
-      <div className="recover-flow-action" aria-hidden="true">
-        <ArrowRight size={14} />
+    <div className="approval-details">
+      <div>
+        <strong>
+          <bdi>{label}</bdi>
+        </strong>{" "}
+        · {action}
+        {item.unlimited && <span className="allowance-tag">Unlimited</span>}
+        {item.allowance && !item.unlimited && (
+          <small> · Current allowance {item.allowance} base units</small>
+        )}
       </div>
-      <FlowNode title={visual.toTitle} detail={visual.toDetail} accent />
+      <AddressLine
+        title={
+          item.kind === "operator" ? "Collection contract" : "Token contract"
+        }
+        address={item.account}
+      />
+      <AddressLine
+        title={"Spender · " + (name || "Unknown")}
+        address={spender}
+      />
+      {item.kind === "permit2" && (
+        <AddressLine title="Called contract · Permit2" address={PERMIT2} />
+      )}
+      {!item.actionable && <p role="alert">{item.detail}</p>}
     </div>
   );
 }
-
-function FlowNode({
-  title,
-  detail,
-  accent = false,
-}: {
-  title: string;
-  detail: string;
-  accent?: boolean;
-}) {
+function AddressLine({ title, address }: { title: string; address: string }) {
   return (
-    <div className={"recover-node" + (accent ? " accent" : "")}>
-      <strong>{title}</strong>
-      <span>{detail}</span>
+    <div className="approval-address">
+      <span>{title}</span>
+      <a
+        className="mono"
+        dir="ltr"
+        href={explorerAddressUrl("ethereum", address)}
+        target="_blank"
+        rel="noreferrer"
+      >
+        {address} <ExternalLink size={12} />
+      </a>
     </div>
   );
-}
-
-function tokenLabel(item: RecoverItem) {
-  if (item.symbol) return item.symbol;
-  if (item.name) return item.name;
-  return "tokens";
-}
-
-function visualFor(item: RecoverItem) {
-  if (item.kind === "operator" && item.tokenId) {
-    return {
-      fromTitle: "Spender can move NFT #" + item.tokenId,
-      fromDetail:
-        short(item.spender || "", 8) +
-        " · collection " +
-        short(item.account, 8) +
-        (item.symbol ? " · " + item.symbol : ""),
-      action: "Clear NFT approval",
-      toTitle: "NFT approval cleared",
-      toDetail:
-        "The NFT stays in the wallet · that spender can no longer transfer it",
-    };
-  }
-  if (item.kind === "operator") {
-    return {
-      fromTitle: "Operator can move the collection",
-      fromDetail:
-        short(item.spender || "", 8) +
-        " · collection " +
-        short(item.account, 8) +
-        (item.symbol ? " · " + item.symbol : ""),
-      action: "Set operator off",
-      toTitle: "Operator approval cleared",
-      toDetail:
-        "NFTs stay in the wallet · that operator can no longer transfer them",
-    };
-  }
-  if (item.kind === "permit2") {
-    return {
-      fromTitle: item.unlimited
-        ? "Permit2 can move unlimited " + tokenLabel(item)
-        : "Permit2 can move " + tokenLabel(item),
-      fromDetail:
-        short(item.spender || "", 8) +
-        " · token " +
-        short(item.mint || item.account, 8) +
-        " · Permit2 permission still live",
-      action: "Clear Permit2 allowance",
-      toTitle: "Permit2 spender blocked",
-      toDetail:
-        tokenLabel(item) +
-        " stays in the wallet · that spender can no longer pull it through Permit2",
-    };
-  }
-  return {
-    fromTitle: item.unlimited
-      ? "Unlimited " +
-        (lookalikeToken(item.symbol, item.mint || item.account)
-          ? "lookalike "
-          : "") +
-        tokenLabel(item) +
-        " allowance"
-      : "Spender can move " + tokenLabel(item),
-    fromDetail:
-      short(item.spender || "", 8) +
-      " · token " +
-      short(item.mint || item.account, 8) +
-      (item.unlimited ? " · unlimited allowance" : " · allowance still live"),
-    action: "Set allowance to 0",
-    toTitle: "After revocation",
-    toDetail:
-      tokenLabel(item) +
-      " stays in the wallet · that spender can no longer move it",
-  };
 }
 
 function labelFor(item: RecoverItem) {

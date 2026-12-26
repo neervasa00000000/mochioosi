@@ -16,7 +16,7 @@ export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
   const raw = params.get("address") ?? "";
   const cursor = params.get("before") || null;
-  const chain = detectChain(raw);
+  const chain = raw.length<=90?detectChain(raw):null;
   const account = params.get("account");
   if (
     !chain ||
@@ -31,7 +31,7 @@ export async function GET(request: Request) {
     );
   }
   const address = normalizeAddress(raw, chain);
-  const release = admit();
+  const release = await admit(request);
   if (!release)
     return NextResponse.json(
       { error: "The scanner is busy. Please retry in a moment." },

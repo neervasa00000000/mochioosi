@@ -17,11 +17,12 @@ import {
 } from "lucide-react";
 import { FlowMap, summary } from "./flow-map";
 import { Fox } from "./marks";
-import { short, quantity } from "@/lib/format";
+import { short, quantity, usd } from "@/lib/format";
 import { detectChain, normalizeAddress } from "@/lib/address";
 import { CHAINS, explorerAddressUrl, explorerTxUrl } from "@/lib/chains";
 import { combineActivity, checkPage } from "@/lib/history";
 import {
+  flowTotals,
   filterLegs,
   groupFlows,
   legsFor,
@@ -41,6 +42,8 @@ const defaults = {
   direction: "all",
   mint: "",
   min: "",
+  minUsd: "",
+  includeSystem: false,
   start: "",
   end: "",
   query: "",
@@ -103,7 +106,10 @@ export function Investigation({
     } catch {
       /* storage disabled */
     }
-    return () => controller.current?.abort();
+    return () => {
+      hopStop.current = true;
+      controller.current?.abort();
+    };
   }, [storage]);
   useEffect(() => {
     if (!full) return;
@@ -143,27 +149,53 @@ export function Investigation({
     () => new Map(candidates.map((l) => [l.mint, l.symbol.split(" #")[0]])),
     [candidates],
   );
+  const prices = useMemo(
+    () =>
+      new Map(
+        scan.assets
+          .filter(
+            (asset) =>
+              asset.kind !== "nft" && asset.price !== null && asset.price > 0,
+          )
+          .map((asset) => [asset.mint, asset.price!]),
+      ),
+    [scan.assets],
+  );
+  const eligible = useMemo(
+    () =>
+      candidates.filter(
+        (l) =>
+          (filters.includeSystem ||
+            (!terminalAddress(scan.chain, l.source) &&
+              !terminalAddress(scan.chain, l.destination))) &&
+          (!filters.minUsd ||
+            (prices.get(l.mint) ?? 0) * l.amount >= Number(filters.minUsd)),
+      ),
+    [candidates, filters.includeSystem, filters.minUsd, prices, scan.chain],
+  );
   const filtered = useMemo(
     () =>
-      filterLegs(candidates, focus, filters).sort((a, b) =>
+      filterLegs(eligible, focus, filters).sort((a, b) =>
         sort === "amount" && filters.mint
           ? b.amount - a.amount
           : ((b.time ?? 0) - (a.time ?? 0)) * (sort === "oldest" ? -1 : 1),
       ),
-    [candidates, filters, sort],
+    [eligible, filters, sort, focus],
   );
   const groups = useMemo(() => groupFlows(filtered), [filtered]);
   const selectedEdge = (tracing && board ? traceEdges : groups).find(
     (e) => e.id === selected,
   );
   const shown = selectedEdge ? selectedEdge.legs : filtered;
+  const totals = flowTotals(shown, focus, prices);
+  const noPrices = !shown.length || shown.length === totals.unpriced;
   const visible = groups.slice(0, limit);
   if (selectedEdge && !visible.includes(selectedEdge))
     visible.push(selectedEdge);
   const pinned = new Set(trace.legs.map((l) => l.id));
   const chain = CHAINS[scan.chain];
   const dates = useMemo(() => {
-    const times = candidates.flatMap((l) => (l.time ? [l.time] : []));
+    const times = eligible.flatMap((l) => (l.time ? [l.time] : []));
     if (!times.length) return;
     const lo = times.reduce((a, b) => Math.min(a, b)),
       hi = times.reduce((a, b) => Math.max(a, b));
@@ -171,8 +203,8 @@ export function Investigation({
     const buckets = Array<number>(36).fill(0);
     for (const t of times) buckets[Math.floor((t - lo) / span)]++;
     return { lo, hi, span, buckets, max: Math.max(...buckets) };
-  }, [candidates]);
-  function change(key: keyof typeof filters, value: string) {
+  }, [eligible]);
+  function change(key: keyof typeof filters, value: string | boolean) {
     setFilters((f) => ({
       ...f,
       [key]: value,
@@ -193,6 +225,7 @@ export function Investigation({
     setSort("newest");
   }
   function inspect(edge: Flow, fromMap = false) {
+    if (fromMap && tracing) setFocus(edge.from);
     setSelected(edge.id);
     setBoard(tracing && fromMap);
     setCount(30);
@@ -207,29 +240,10 @@ export function Investigation({
     setPositions({});
     sidebar.current?.scrollTo(0, 0);
   }
-  function rootLegs() {
-    const unique = new Map<string, Leg>();
-    for (const leg of [
-      ...legsFor(root, scan.activities),
-      ...legsFor(root, peersRef.current[root]?.activities ?? []),
-    ])
-      unique.set(leg.id, leg);
-    return [...unique.values()];
-  }
   async function load(id: string) {
     if (terminalAddress(scan.chain, id)) return peersRef.current[id] ?? null;
-    const prior =
-      peersRef.current[id] ??
-      (id === root
-        ? {
-            address: root,
-            chain: scan.chain,
-            activities: scan.activities,
-            nextCursor: scan.nextCursor,
-            oldestReached: scan.oldestReached,
-            warnings: [],
-          }
-        : undefined);
+    if (id === root) return scan;
+    const prior = peersRef.current[id];
     if (prior?.oldestReached) return prior;
     if (loadLock.current) return prior ?? null;
     loadLock.current = true;
@@ -278,43 +292,55 @@ export function Investigation({
       return page;
     setLoading(id);
     const abort = controller.current ?? new AbortController();
-    const listed = await fetch(
-      "/api/transactions?" + new URLSearchParams({ address: id, accounts: "1" }),
-      { signal: abort.signal },
-    );
-    if (!listed.ok) return page;
-    const data = (await listed.json()) as { tokenAccounts?: string[] };
-    const accounts = data.tokenAccounts ?? [];
-    let activities = page?.activities ?? [];
-    const warnings = [...(page?.warnings ?? [])];
-    for (const account of accounts.slice(0, 6)) {
-      const response = await fetch(
+    controller.current = abort;
+    try {
+      const listed = await fetch(
         "/api/transactions?" +
-          new URLSearchParams({ address: id, account }),
+          new URLSearchParams({ address: id, accounts: "1" }),
         { signal: abort.signal },
       );
-      if (!response.ok) continue;
-      const tokenPage: HistoryPage = await response.json();
-      activities = combineActivity(activities, tokenPage.activities, false);
-      warnings.push(...tokenPage.warnings);
+      if (!listed.ok)
+        throw new Error("Token history unavailable. Retry this address.");
+      const data = (await listed.json()) as { tokenAccounts?: string[] };
+      const accounts = data.tokenAccounts ?? [];
+      let activities = page?.activities ?? [];
+      const warnings = [...(page?.warnings ?? [])];
+      for (const account of accounts.slice(0, 6)) {
+        const response = await fetch(
+          "/api/transactions?" + new URLSearchParams({ address: id, account }),
+          { signal: abort.signal },
+        );
+        if (!response.ok) {
+          warnings.push("Some token accounts could not be loaded.");
+          continue;
+        }
+        const tokenPage: HistoryPage = await response.json();
+        activities = combineActivity(activities, tokenPage.activities, false);
+        warnings.push(...tokenPage.warnings);
+      }
+      if (accounts.length > 6)
+        warnings.push(
+          "Only the first 6 token accounts were read for this address.",
+        );
+      const next: HistoryPage = {
+        address: id,
+        chain: "solana",
+        activities,
+        nextCursor: page?.nextCursor ?? null,
+        oldestReached: page?.oldestReached ?? false,
+        warnings: [...new Set(warnings)],
+      };
+      tokenSeen.current.add(id);
+      peersRef.current = { ...peersRef.current, [id]: next };
+      setPeers(peersRef.current);
+      return next;
+    } catch {
+      if (!abort.signal.aborted)
+        setError("Token account history incomplete. Retry this address.");
+      return page;
+    } finally {
+      setLoading("");
     }
-    if (accounts.length > 6)
-      warnings.push(
-        "Only the first 6 token accounts were read for this address.",
-      );
-    const next: HistoryPage = {
-      address: id,
-      chain: "solana",
-      activities,
-      nextCursor: page?.nextCursor ?? null,
-      oldestReached: page?.oldestReached ?? false,
-      warnings: [...new Set(warnings)],
-    };
-    tokenSeen.current.add(id);
-    peersRef.current = { ...peersRef.current, [id]: next };
-    setPeers(peersRef.current);
-    setLoading("");
-    return next;
   }
   async function loadHistory(id: string, pages = 1) {
     let page = peersRef.current[id] ?? null;
@@ -324,20 +350,36 @@ export function Investigation({
     }
     return loadSolanaTokens(id, page);
   }
-  async function loadUntilHop(
-    id: string,
-    mint: string,
-    after: number | null,
-  ) {
-    let page = peersRef.current[id] ?? null;
+  async function loadUntilHop(id: string, path: Leg[]) {
+    const last = path[path.length - 1];
+    let page = id === root ? scan : (peersRef.current[id] ?? null);
     const found = () =>
-      outgoingAfter(legsFor(id, page?.activities ?? []), id, mint, after)[0];
-    for (let i = 0; i < 3; i++) {
-      if (found() || page?.oldestReached) break;
-      page = (await load(id)) ?? page;
+      outgoingAfter(
+        legsFor(id, page?.activities ?? []),
+        id,
+        last.mint,
+        last.time,
+      ).find(
+        (l) =>
+          l.amount > 0 &&
+          l.symbol.split(" #")[1] === last.symbol.split(" #")[1] &&
+          !path.some((p) => p.signature === l.signature) &&
+          !terminalAddress(scan.chain, l.destination),
+      );
+    if (id !== root) {
+      for (let i = 0; i < 3 && !hopStop.current && !page?.oldestReached; i++) {
+        if (found()) break;
+        const next = await load(id);
+        if (!next || next === page) {
+          hopStop.current = true;
+          return;
+        }
+        page = next;
+      }
+      if (!hopStop.current && !found())
+        page = (await loadSolanaTokens(id, page)) ?? page;
     }
-    if (!found()) page = (await loadSolanaTokens(id, page)) ?? page;
-    return page;
+    return found();
   }
   function follow(id: string) {
     choose(id);
@@ -351,33 +393,18 @@ export function Investigation({
     )
       void loadHistory(id, 1);
   }
-  async function traceFunds(steps: number) {
-    if (tracingRun) return;
+  async function traceFunds(steps: number, exact?: Leg) {
+    if (tracingRunRef.current || loading) return;
     hopStop.current = false;
     tracingRunRef.current = true;
     setTracingRun(true);
     setError("");
     try {
-      const chosen = selectedEdge?.legs
-        .slice()
-        .sort(
-          (a, b) => (b.time ?? 0) - (a.time ?? 0) || b.amount - a.amount,
-        )[0];
-      let seed = chosen ?? seedTransfer(
-        focus === root ? rootLegs() : candidates,
-        focus,
-        filters.mint,
-      );
-      if (!seed && focus === root && !chosen) {
-        for (let i = 0; i < 4 && !seed; i++) {
-          const page = await load(root);
-          if (!page || page.oldestReached) {
-            seed = seedTransfer(rootLegs(), focus, filters.mint);
-            break;
-          }
-          seed = seedTransfer(rootLegs(), focus, filters.mint);
-        }
-      }
+      const seed =
+        exact ??
+        selectedEdge?.legs[0] ??
+        seedTransfer(filtered, focus, filters.mint);
+      setHops([]);
       if (!seed) {
         setError(
           filters.mint
@@ -386,12 +413,19 @@ export function Investigation({
         );
         return;
       }
-      if (!tracing) openTrace();
+      if (
+        !seed.time ||
+        terminalAddress(scan.chain, seed.source) ||
+        terminalAddress(scan.chain, seed.destination)
+      ) {
+        setError("Choose a dated transfer between two non-system addresses.");
+        return;
+      }
       pin([seed]);
       const path = [seed];
-      setHops(path);
+      setHops([...path]);
       let wallet = seed.destination;
-      let after = seed.time;
+
       for (let step = 1; step < steps; step++) {
         if (hopStop.current) break;
         if (terminalAddress(scan.chain, wallet)) {
@@ -401,14 +435,8 @@ export function Investigation({
           break;
         }
         follow(wallet);
-        const page = await loadUntilHop(wallet, seed.mint, after);
+        const next = await loadUntilHop(wallet, path);
         if (hopStop.current) break;
-        const next = outgoingAfter(
-          legsFor(wallet, page?.activities ?? []),
-          wallet,
-          seed.mint,
-          after,
-        )[0];
         if (!next) {
           setError(
             "No later outgoing " +
@@ -423,7 +451,6 @@ export function Investigation({
         path.push(next);
         setHops([...path]);
         wallet = next.destination;
-        after = next.time ?? after;
       }
     } finally {
       tracingRunRef.current = false;
@@ -432,13 +459,19 @@ export function Investigation({
   }
   function pin(legs: Leg[]) {
     const additions = legs.filter((l) => !pinned.has(l.id));
-    setTrace((t) => ({ ...t, legs: [...t.legs, ...additions] }));
+    setTrace((t) => ({
+      ...t,
+      legs: [
+        ...new Map([...t.legs, ...additions].map((l) => [l.id, l])).values(),
+      ],
+    }));
     if (!tracing) openTrace();
-    notify(
-      additions.length
-        ? additions.length + " added to trace"
-        : "Already in trace",
-    );
+    if (!tracingRunRef.current)
+      notify(
+        additions.length
+          ? additions.length + " added to trace"
+          : "Already in trace",
+      );
   }
   function save() {
     const name = trace.name.trim();
@@ -539,6 +572,7 @@ export function Investigation({
               const item = saved[Number(e.target.value)];
               if (item) {
                 setTrace(item);
+                setHops([]);
                 choose(root);
               }
             }}
@@ -577,14 +611,14 @@ export function Investigation({
           </button>
           <button
             className="primary-button"
-            disabled={tracingRun}
+            disabled={tracingRun || !!loading}
             onClick={() => void traceFunds(4)}
           >
             Trace 4 hops
           </button>
           <button
             className="secondary-button"
-            disabled={tracingRun}
+            disabled={tracingRun || !!loading}
             onClick={() => void traceFunds(2)}
           >
             Trace next hop
@@ -594,6 +628,8 @@ export function Investigation({
               className="secondary-button"
               onClick={() => {
                 hopStop.current = true;
+                controller.current?.abort();
+                setLoading("");
               }}
             >
               Stop tracing
@@ -601,6 +637,30 @@ export function Investigation({
           )}
         </div>
       )}
+      <div className="money-summary">
+        <div>
+          <span>Received</span>
+          <strong className="inv-in">
+            {noPrices ? "—" : usd(totals.incoming)}
+          </strong>
+        </div>
+        <div>
+          <span>Sent</span>
+          <strong className="inv-out">
+            {noPrices ? "—" : usd(totals.outgoing)}
+          </strong>
+        </div>
+        <div>
+          <span>Net flow</span>
+          <strong>{noPrices ? "—" : usd(totals.net)}</strong>
+        </div>
+        <p>
+          For {short(focus)} · {shown.length}{" "}
+          {shown.length === 1 ? "transfer" : "transfers"}
+          <br />
+          USD at scan time · {totals.unpriced} unpriced excluded
+        </p>
+      </div>
       <div className="inv-main">
         <div className="inv-stage">
           <div className="inv-key">
@@ -627,7 +687,11 @@ export function Investigation({
             </small>
           </div>
           <FlowMap
-            key={(tracing ? "trace" : "map" + focus)+":"+ (tracing?traceEdges.length:visible.length)}
+            key={
+              (tracing ? "trace" : "map" + focus) +
+              ":" +
+              (tracing ? traceEdges.length : visible.length)
+            }
             root={tracing ? root : focus}
             focus={focus}
             edges={tracing ? traceEdges : visible}
@@ -645,7 +709,7 @@ export function Investigation({
               trace.legs.length ? (
                 "Select a line to review or remove pinned transfers."
               ) : (
-                "Select + beside a transfer to start drawing a trace."
+                "Choose Trace on a transfer to follow it, or + to pin it manually."
               )
             ) : (
               <>
@@ -754,10 +818,10 @@ export function Investigation({
               )}
               <button
                 className="secondary-button"
-                disabled={tracingRun}
+                disabled={tracingRun || !!loading}
                 onClick={() => void traceFunds(4)}
               >
-                Trace this transfer
+                Trace first transfer below
               </button>
             </>
           ) : (
@@ -789,22 +853,25 @@ export function Investigation({
                 {focus === root
                   ? "Starting wallet"
                   : current
-                    ? current.activities.length + " transactions loaded"
+                    ? current.activities.length +
+                      (current.activities.length === 1
+                        ? " transaction loaded"
+                        : " transactions loaded")
                     : "Connected address"}{" "}
                 · {chain.name}
               </p>
               {focus !== root &&
                 !terminalAddress(scan.chain, focus) &&
                 !current?.oldestReached && (
-                <button
-                  disabled={!!loading}
-                  className="primary-button"
-                  onClick={() => void loadHistory(focus, 1)}
-                >
-                  {current ? "Load older transfers" : "Expand wallet"}
-                  <ArrowRight size={14} />
-                </button>
-              )}
+                  <button
+                    disabled={!!loading}
+                    className="primary-button"
+                    onClick={() => void loadHistory(focus, 1)}
+                  >
+                    {current ? "Load older transfers" : "Expand wallet"}
+                    <ArrowRight size={14} />
+                  </button>
+                )}
               {terminalAddress(scan.chain, focus) && (
                 <p>
                   This is {terminalLabel(scan.chain, focus)}. Tracing stops
@@ -845,6 +912,12 @@ export function Investigation({
           )}
           {error && <p role="alert">{error}</p>}
           {tracing && hops.length > 0 && (
+            <p>
+              Possible path · each step uses a later transfer of the same asset.
+              Other transfers may be missing.
+            </p>
+          )}
+          {tracing && hops.length > 0 && (
             <ol className="inv-hops">
               {hops.map((leg, index) => (
                 <li key={leg.id}>
@@ -871,9 +944,8 @@ export function Investigation({
           )}
           {tracing && !hops.length && !trace.legs.length && (
             <p>
-              Select a transfer, then trace the next outgoing transfer of the
-              same asset. The next hop is the earliest later transfer in the
-              loaded history. It may not be the same funds.
+              Trace follows the earliest later transfer of the same asset found
+              in loaded records. Each step is a possible path.
             </p>
           )}
           {!board && (
@@ -942,6 +1014,27 @@ export function Investigation({
                 <option value="oldest">Oldest first</option>
                 {filters.mint && <option value="amount">Largest first</option>}
               </select>
+              <input
+                type="number"
+                placeholder="Min. USD"
+                aria-label="Minimum USD at scan prices"
+                min="0"
+                step="any"
+                value={filters.minUsd}
+                onChange={(e) => change("minUsd", e.target.value)}
+              />
+              {scan.chain !== "bitcoin" && (
+                <label className="system-toggle">
+                  <input
+                    type="checkbox"
+                    checked={filters.includeSystem}
+                    onChange={(e) => change("includeSystem", e.target.checked)}
+                  />
+                  {scan.chain === "ethereum"
+                    ? "Include zero address"
+                    : "Include system program"}
+                </label>
+              )}
               <button onClick={reset}>Reset filters</button>
             </div>
           )}
@@ -959,6 +1052,7 @@ export function Investigation({
           )}
           {shown.slice(0, count).map((leg) => {
             const incoming = leg.destination === focus;
+            const price = prices.get(leg.mint);
             const peer = incoming ? leg.source : leg.destination;
             const isPinned = pinned.has(leg.id);
             return (
@@ -979,8 +1073,9 @@ export function Investigation({
                     <ArrowUpRight size={16} />
                   )}
                   <b title={leg.mint}>
-                    {quantity(leg.amount)} {leg.symbol}
+                    {quantity(leg.amount)} <bdi>{leg.symbol}</bdi>
                   </b>
+                  {price && <small>{usd(price * leg.amount)}</small>}
                 </button>
                 <button
                   className="inv-icon"
@@ -990,14 +1085,15 @@ export function Investigation({
                   aria-label={
                     isPinned ? "Remove from trace" : "Add transfer to trace"
                   }
-                  onClick={() =>
-                    isPinned
-                      ? setTrace({
-                          ...trace,
-                          legs: trace.legs.filter((l) => l.id !== leg.id),
-                        })
-                      : pin([leg])
-                  }
+                  disabled={tracingRun}
+                  onClick={() => {
+                    if (!isPinned) return pin([leg]);
+                    if (hops.some((hop) => hop.id === leg.id)) setHops([]);
+                    setTrace((current) => ({
+                      ...current,
+                      legs: current.legs.filter((l) => l.id !== leg.id),
+                    }));
+                  }}
                 >
                   {isPinned ? <Trash2 size={15} /> : <Plus size={16} />}
                 </button>
@@ -1007,16 +1103,29 @@ export function Investigation({
                   onClick={() => follow(peer)}
                   title={"Follow " + peer}
                 >
-                  {incoming ? "From" : "To"} {short(peer)}
+                  {incoming ? "From" : "To"}{" "}
+                  {terminalLabel(scan.chain, peer) || short(peer)}
                 </button>
-                <a
-                  href={explorerTxUrl(scan.chain, leg.signature)}
-                  target="_blank"
-                  rel="noreferrer"
-                  title={leg.signature}
-                >
-                  {timeLabel(leg.time)} <ArrowUpRight size={12} />
-                </a>
+                <div className="leg-actions">
+                  {leg.time &&
+                    !terminalAddress(scan.chain, leg.source) &&
+                    !terminalAddress(scan.chain, leg.destination) && (
+                      <button
+                        disabled={!!loading || tracingRun}
+                        onClick={() => void traceFunds(4, leg)}
+                      >
+                        Trace
+                      </button>
+                    )}
+                  <a
+                    href={explorerTxUrl(scan.chain, leg.signature)}
+                    target="_blank"
+                    rel="noreferrer"
+                    title={leg.signature}
+                  >
+                    {timeLabel(leg.time)} <ArrowUpRight size={12} />
+                  </a>
+                </div>
               </div>
             );
           })}
@@ -1035,13 +1144,13 @@ export function Investigation({
           ? "Pinned transfers stay on the map when you filter the list. Saved traces are local to this browser. "
           : "Map counts reflect loaded transfers, including small amounts. "}
         {scan.chain === "bitcoin"
-          ? "Bitcoin input and output links are inferred. Change and shared inputs can be ambiguous. "
+          ? "Bitcoin links are inferred. Change may appear as spending. Transactions with multiple or unknown input addresses are excluded from flows. "
           : ""}
         {scan.chain === "solana"
-          ? "Expanded Solana addresses also read recent token-account history. "
+          ? "Solana lookups can include one page each for up to six token accounts. "
           : ""}
         {tracing
-          ? "Each later hop is the earliest outgoing transfer of the same asset after the previous hop. "
+          ? "Each hop uses the earliest later transfer of that asset found in the records checked. Each step loads up to three more address pages. "
           : ""}
         A path does not prove ownership or that the same funds moved onward.
       </p>

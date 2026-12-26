@@ -27,7 +27,7 @@ Set HELIUS_API_KEY for Helius RPC and DAS metadata, including compressed NFTs. A
 - System and parsed token transfers, including inner instructions. Token account owners are resolved from transaction balance metadata.
 - Swap classification when a parsed swap instruction or recognized swap/route log accompanies wallet transfers.
 - Visualizer map of loaded transfers, with filters, a timeline, and expansion of a counterparty.
-- Tracer that pins transfers and follows later outgoing transfers of the same asset across hops. The next hop is the earliest later transfer in the loaded history and is not proof that the same funds moved.
+- Tracer that pins transfers and follows later outgoing transfers of the same asset across hops. Each step checks loaded records and up to three additional address pages for the earliest later match. Solana can also read one page each for up to six token accounts. A path cannot establish custody. Bitcoin flows omit transactions with multiple or unknown input addresses. USD totals use available scan-time quotes for the focused address and exclude unpriced transfers.
 - Directed network, signature links, repeated and reciprocal transfer evidence, shared signers, and shared observed senders after expanding a counterparty.
 - Filtering for executable/program-owned accounts and native transfers below 0.00001 SOL.
 - Up to 16 counterparties per scan and up to 48 graph nodes after expansion.
@@ -56,7 +56,9 @@ Valuations are current estimates. The displayed portfolio total includes priced 
 
 ## Next phases
 
-User-confirmed wallet groups, WebSocket alerts and historical P&L require additional work. A production public service also needs shared admission controls, deployment-specific authentication, observability, provider quotas and retention settings. The included admission guard limits one Node process.
+User-confirmed wallet groups, WebSocket alerts and historical P&L require additional work. Before public rollout, configure edge traffic controls, monitoring, provider quotas and retention settings. The API allows six concurrent requests per process and 42 requests per minute per client, using Vercel’s platform IP header on Vercel and a shared local bucket elsewhere. Set REDIS_URL to share minute limits across instances. If Redis is unavailable the process limits still apply.
+
+Recovery requests use same-origin checks and bounded JSON bodies. Keep the public Host and scheme intact at the reverse proxy. Ethereum review displays the token contract, spender and call target. The browser checks prepared calls against the selected permissions and checks the live allowance before and after each revoke. Solana recovery rebuilds the transaction locally before signing and compares the returned message before submission. A pending signature requires checking confirmation before retrying.
 
 ## Verify
 

@@ -65,7 +65,10 @@ function parseTx(tx: BtcTx, wallet: string): Activity {
     .map((input) => input.prevout?.scriptpubkey_address)
     .filter((value): value is string => Boolean(value));
   const walletSpent = inputAddresses.includes(wallet);
-  if (walletSpent) {
+  const ambiguous =
+    inputAddresses.length !== tx.vin.length ||
+    new Set(inputAddresses).size !== 1;
+  if (!ambiguous && walletSpent) {
     for (const output of tx.vout) {
       if (
         !output.scriptpubkey_address ||
@@ -82,7 +85,7 @@ function parseTx(tx: BtcTx, wallet: string): Activity {
           symbol: "BTC",
         });
     }
-  } else {
+  } else if (!ambiguous) {
     const received = tx.vout
       .filter((output) => output.scriptpubkey_address === wallet)
       .reduce((sum, output) => sum + output.value, 0);
@@ -105,7 +108,9 @@ function parseTx(tx: BtcTx, wallet: string): Activity {
     description: transfers.length
       ? transfers.length +
         (transfers.length === 1 ? " BTC transfer" : " BTC transfers")
-      : "Bitcoin transaction",
+      : ambiguous
+        ? "Bitcoin transaction with multiple or unknown input addresses"
+        : "Bitcoin transaction",
     signers: [...new Set(inputAddresses)],
     transfers,
     programs: [],

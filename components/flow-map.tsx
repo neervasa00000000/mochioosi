@@ -39,15 +39,18 @@ export function FlowMap({
   const [tip, setTip] = useState<Point>({ x: 0, y: 0 });
   const pos = arrange(root, edges, extra);
   const ids = Object.keys(pos);
-  if (!extra.length && ids.length>2) {
- const peers=ids.slice(1);
- const scale=Math.max(1,peers.length/12);
- peers.forEach((id,i)=>{
- const angle=2*Math.PI*i/peers.length+0.13;
- pos[id]={x:Math.cos(angle)*302*scale,y:Math.sin(angle)*174*scale};
- });
- }
- for (const id of ids) if (moved[id]) pos[id] = moved[id];
+  if (!extra.length && ids.length > 2) {
+    const peers = ids.slice(1);
+    const scale = Math.max(1, peers.length / 12);
+    peers.forEach((id, i) => {
+      const angle = (2 * Math.PI * i) / peers.length + 0.13;
+      pos[id] = {
+        x: Math.cos(angle) * 302 * scale,
+        y: Math.sin(angle) * 174 * scale,
+      };
+    });
+  }
+  for (const id of ids) if (moved[id]) pos[id] = moved[id];
   const xs = ids.map((id) => pos[id].x),
     ys = ids.map((id) => pos[id].y);
   const w = Math.max(540, Math.max(...xs) - Math.min(...xs) + 154);
@@ -96,7 +99,7 @@ export function FlowMap({
           );
           if (el?.hasAttribute("data-edge")) return;
           const id = el?.getAttribute("data-address") ?? "";
-          if(!el)setFrame(box);
+          if (!el) setFrame(box);
           drag.current = {
             id,
             start: point(e),
@@ -113,7 +116,7 @@ export function FlowMap({
             dy = pt.y - d.start.y;
           if (!d.active && Math.hypot(dx, dy) * view.k < 4) return;
           d.active = true;
-          if(d.id)setFrame(box);
+          if (d.id) setFrame(box);
           if (d.id)
             move({ ...moved, [d.id]: { x: d.base.x + dx, y: d.base.y + dy } });
           else setView({ ...view, x: view.x + dx, y: view.y + dy });
@@ -152,11 +155,19 @@ export function FlowMap({
           const angle = Math.atan2(b.y - a.y, b.x - a.x);
           const bend = pairs.has(edge.to + ">" + edge.from)
             ? 45
-            : extra.length&&Math.abs(b.x - a.x) < 10
+            : extra.length && Math.abs(b.x - a.x) < 10
               ? 64
               : 0;
           const cx = (a.x + b.x) / 2 - Math.sin(angle) * bend,
             cy = (a.y + b.y) / 2 + Math.cos(angle) * bend;
+          const detailed = extra.length > 0;
+          const amount = detailed ? summary(edge) : String(edge.legs.length);
+          const label =
+            amount.length > 17
+              ? edge.legs.length +
+                (edge.legs.length === 1 ? " transfer" : " transfers")
+              : amount;
+          const half = detailed ? Math.min(90, label.length * 4.9 + 10) : 17;
           const theta = Math.atan2(cy - b.y, cx - b.x);
           const r = edge.to === root ? 32 : 25;
           const path =
@@ -226,23 +237,24 @@ export function FlowMap({
                 }
               >
                 <rect
-                  x="-17"
-                  y="-10"
-                  width="34"
-                  height="20"
+                  x={-half}
+                  y={detailed ? -14 : -10}
+                  width={half * 2}
+                  height={detailed ? 28 : 20}
                   rx="7"
                   fill={active ? color : "white"}
                   stroke={color}
                   strokeOpacity=".45"
                 />
-                <text pointerEvents="none"
+                <text
+                  pointerEvents="none"
                   textAnchor="middle"
-                  y="4"
-                  fontSize="12"
+                  y={detailed ? 5 : 4}
+                  fontSize={detailed ? 16 : 12}
                   fontWeight="600"
                   fill={active ? "white" : color}
                 >
-                  {edge.legs.length}
+                  {label}
                 </text>
               </g>
             </g>
@@ -305,7 +317,7 @@ export function FlowMap({
               <text
                 y={radius + 23}
                 textAnchor="middle"
-                fontSize="13"
+                fontSize={extra.length ? 17 : 13}
                 fontWeight="600"
                 fontFamily="monospace"
                 stroke="#fcfbf8"

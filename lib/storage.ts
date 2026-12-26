@@ -7,7 +7,7 @@ let redisClient: ReturnType<typeof createClient> | null = null;
 let connection: Promise<void> | null = null;
 let pool: Pool | null = null;
 
-async function redis() {
+export async function redis() {
   if (!process.env.REDIS_URL) return null;
   if (!redisClient) {
     redisClient = createClient({

@@ -11,11 +11,11 @@ export async function GET(request: Request) {
   const raw = new URL(request.url).searchParams.get("address") ?? "";
   if (raw.length > 90)
     return NextResponse.json({ error: addressError() }, { status: 400 });
-  const chain = detectChain(raw);
+  const chain = raw.length<=90?detectChain(raw):null;
   if (!chain)
     return NextResponse.json({ error: addressError() }, { status: 400 });
   const address = normalizeAddress(raw, chain);
-  const release = admit();
+  const release = await admit(request);
   if (!release)
     return NextResponse.json(
       { error: "The scanner is busy. Please retry in a moment." },

@@ -608,7 +608,7 @@ export function Atlas() {
   );
   const detectedChain = detectChain(input);
   const chainInfo = CHAINS[scan?.chain ?? detectedChain ?? "solana"];
-  const example = scan?.mode === "example";
+
   const canRecover = scan?.mode === "live" && scan.chain !== "bitcoin";
   async function paste() {
     addressField.current?.focus();
@@ -809,7 +809,7 @@ export function Atlas() {
               <div className="wallet-bar-left">
                 <span className="chain-badge">
                   <Coin chain={scan.chain} />
-                  {example ? "Example · " : ""}
+
                   {chainInfo.name}
                 </span>
                 <div className="wallet-bar-addr">
@@ -825,25 +825,22 @@ export function Atlas() {
                   </button>
                 </div>
                 <span className="wallet-bar-time">
-                  {example ? "Illustrative data" : "Scanned "}
-                  {!example &&
-                    new Date(scan.scannedAt).toLocaleTimeString([], {
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })}
+                  Scanned{" "}
+                  {new Date(scan.scannedAt).toLocaleTimeString([], {
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })}
                 </span>
               </div>
               <div className="wallet-bar-actions">
-                {!example && (
-                  <button
-                    type="button"
-                    className={"secondary-button" + (isSaved ? " active" : "")}
-                    onClick={toggleSave}
-                  >
-                    <Bookmark size={14} />
-                    <span>{isSaved ? "Saved" : "Save"}</span>
-                  </button>
-                )}
+                <button
+                  type="button"
+                  className={"secondary-button" + (isSaved ? " active" : "")}
+                  onClick={toggleSave}
+                >
+                  <Bookmark size={14} />
+                  <span>{isSaved ? "Saved" : "Save"}</span>
+                </button>
                 <button
                   type="button"
                   className="secondary-button"
@@ -864,61 +861,57 @@ export function Atlas() {
               </div>
             </header>
 
-            {!example && (
-              <section className="history-progress">
-                <div role="status">
-                  <strong>
-                    {historyError ? (
-                      <Fox mood="error" />
-                    ) : scan.oldestReached ? (
-                      <Fox
-                        mood={
-                          historyState === "Partial history"
-                            ? "idle"
-                            : "success"
-                        }
-                      />
-                    ) : (
-                      !paused && !busy && <Fox mood="loading" />
-                    )}
-                    {historyState}
-                  </strong>
+            <section className="history-progress">
+              <div role="status">
+                <strong>
+                  {historyError ? (
+                    <Fox mood="error" />
+                  ) : scan.oldestReached ? (
+                    <Fox
+                      mood={
+                        historyState === "Partial history" ? "idle" : "success"
+                      }
+                    />
+                  ) : (
+                    !paused && !busy && <Fox mood="loading" />
+                  )}
+                  {historyState}
+                </strong>
+                <span>
+                  {inspected.toLocaleString()} transactions
+                  {oldest ? " · Oldest found " + historyDate(oldest) : ""}
+                  {scan.historyAccount
+                    ? " · Checking token accounts (" +
+                      ((scan.tokenAccounts?.length ?? 0) + 1) +
+                      " left)"
+                    : ""}
+                </span>
+                {missing > 0 && (
                   <span>
-                    {inspected.toLocaleString()} transactions
-                    {oldest ? " · Oldest found " + historyDate(oldest) : ""}
-                    {scan.historyAccount
-                      ? " · Checking token accounts (" +
-                        ((scan.tokenAccounts?.length ?? 0) + 1) +
-                        " left)"
-                      : ""}
+                    Details unavailable for {missing}{" "}
+                    {missing === 1 ? "transaction" : "transactions"}
                   </span>
-                  {missing > 0 && (
-                    <span>
-                      Details unavailable for {missing}{" "}
-                      {missing === 1 ? "transaction" : "transactions"}
-                    </span>
-                  )}
-                  {mismatch && (
-                    <span>
-                      Confirmed count differs from the Bitcoin index. Rescan to
-                      check again.
-                    </span>
-                  )}
-                  {historyError && <span>{historyError}</span>}
-                </div>
-                {!scan.oldestReached && (
-                  <button
-                    className="secondary-button"
-                    onClick={() => {
-                      setHistoryError("");
-                      setPaused(!paused);
-                    }}
-                  >
-                    {paused ? "Resume history" : "Pause history"}
-                  </button>
                 )}
-              </section>
-            )}
+                {mismatch && (
+                  <span>
+                    Confirmed count differs from the Bitcoin index. Rescan to
+                    check again.
+                  </span>
+                )}
+                {historyError && <span>{historyError}</span>}
+              </div>
+              {!scan.oldestReached && (
+                <button
+                  className="secondary-button"
+                  onClick={() => {
+                    setHistoryError("");
+                    setPaused(!paused);
+                  }}
+                >
+                  {paused ? "Resume history" : "Pause history"}
+                </button>
+              )}
+            </section>
             <nav className="views" aria-label="Wallet views">
               {tabs.map(([id, label, Icon]) => (
                 <button
@@ -961,9 +954,7 @@ export function Atlas() {
                   <div className="kpi-box">
                     <span className="kpi-label">Transactions</span>
                     <strong className="mono">{inspected}</strong>
-                    <span className="kpi-sub">
-                      {example ? "Example data" : historyState}
-                    </span>
+                    <span className="kpi-sub">{historyState}</span>
                   </div>
                 </section>
 
@@ -1036,7 +1027,7 @@ export function Atlas() {
                       <ActivityTable
                         activities={scan.activities.slice(0, 5)}
                         address={scan.address}
-                        example={example}
+
                         chain={scan.chain}
                       />
                     </section>
@@ -1329,29 +1320,20 @@ export function Atlas() {
                                   <div className="evidence-links">
                                     {item.signatures
                                       .slice(0, 3)
-                                      .map((signature) =>
-                                        example ? (
-                                          <span key={signature}>
-                                            {signature.replace(
-                                              "example-transaction-",
-                                              "Example #",
-                                            )}
-                                          </span>
-                                        ) : (
-                                          <a
-                                            key={signature}
-                                            href={explorerTxUrl(
-                                              scan.chain,
-                                              signature,
-                                            )}
-                                            target="_blank"
-                                            rel="noreferrer"
-                                          >
-                                            {short(signature)}
-                                            <ExternalLink size={10} />
-                                          </a>
-                                        ),
-                                      )}
+                                      .map((signature) => (
+                                        <a
+                                          key={signature}
+                                          href={explorerTxUrl(
+                                            scan.chain,
+                                            signature,
+                                          )}
+                                          target="_blank"
+                                          rel="noreferrer"
+                                        >
+                                          {short(signature)}
+                                          <ExternalLink size={10} />
+                                        </a>
+                                      ))}
                                   </div>
                                 </div>
                               </div>
@@ -1390,7 +1372,7 @@ export function Atlas() {
                           </div>
                         )}
 
-                        {!example && node && node.role !== "service" && (
+                        {node && node.role !== "service" && (
                           <button
                             type="button"
                             className="expand-button"
@@ -1450,7 +1432,7 @@ export function Atlas() {
                     <ActivityTable
                       activities={selectedActivity}
                       address={scan.address}
-                      example={example}
+
                       chain={scan.chain}
                     />
                   </details>
@@ -1699,7 +1681,7 @@ export function Atlas() {
                 <ActivityTable
                   activities={filteredActivities.slice(offset, offset + 100)}
                   address={scan.address}
-                  example={example}
+
                   chain={scan.chain}
                 />
                 {!filteredActivities.length && (
@@ -1861,12 +1843,10 @@ export function Atlas() {
 function ActivityTable({
   activities,
   address,
-  example,
   chain,
 }: {
   activities: Activity[];
   address: string;
-  example: boolean;
   chain: Scan["chain"];
 }) {
   return (
@@ -1922,14 +1902,7 @@ function ActivityTable({
                   </div>
                 </td>
                 <td>
-                  {example ? (
-                    <span className="mono">
-                      {item.signature.replace(
-                        "example-transaction-",
-                        "Example #",
-                      )}
-                    </span>
-                  ) : (
+                  {
                     <a
                       className="tx-link"
                       href={explorerTxUrl(chain, item.signature)}
@@ -1939,7 +1912,7 @@ function ActivityTable({
                       {short(item.signature, 5)}
                       <ExternalLink size={12} />
                     </a>
-                  )}
+                  }
                 </td>
                 <td className="mono">
                   {flows.length > 1 ? (

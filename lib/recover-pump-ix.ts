@@ -1,3 +1,4 @@
+import { Buffer } from "buffer";
 import { PublicKey } from "@solana/web3.js";
 
 export const PUMP_CLAIM_CASHBACK = Buffer.from([

@@ -332,6 +332,16 @@ export function SolRecovery({
                               <small className="mono">
                                 {short(item.account, 6)}
                               </small>
+                              {kind === "revoke" && (
+                                <>
+                                  <small className="mono">
+                                    Delegate {item.delegate}
+                                  </small>
+                                  <small className="mono">
+                                    Mint {item.mint}
+                                  </small>
+                                </>
+                              )}
                               {alternative && (
                                 <small>
                                   Selecting this replaces the conflicting action
@@ -428,7 +438,10 @@ export function SolRecovery({
                     <b>{description(item)}</b>
                     <span>{solAmount(item.reclaimSol)}</span>
                     <small className="mono">{item.account}</small>
-                    {item.kind === "burn" && (
+                    {item.kind === "revoke" && item.delegate && (
+                      <small className="mono">Delegate {item.delegate}</small>
+                    )}
+                    {(item.kind === "burn" || item.kind === "revoke") && (
                       <small className="mono">Mint {item.mint}</small>
                     )}
                   </div>

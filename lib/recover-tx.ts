@@ -1,3 +1,4 @@
+import { Buffer } from "buffer";
 import {
   PublicKey,
   Transaction,
@@ -243,7 +244,8 @@ export function inspectSignedRecoverTransaction(
     throw new Error("The transaction fee payer must be the connected wallet.");
   if (!transaction.signatures.some((entry) => entry.publicKey.toBase58() === owner && entry.signature))
     throw new Error("The connected wallet has not signed this transaction.");
-  if (!transaction.instructions.length)
+  if(transaction.signatures.length!==1||!transaction.verifySignatures())throw new Error("Invalid recovery signature.");
+  if (!transaction.instructions.length||transaction.instructions.length>MAX_INSTRUCTIONS)
     throw new Error("The transaction has no recoverable instructions.");
   for (const instruction of transaction.instructions) {
     const program = instruction.programId.toBase58();

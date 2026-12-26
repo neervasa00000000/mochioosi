@@ -126,3 +126,25 @@ export function arrange(root: string, edges: Flow[], extra: string[]) {
     });
   return positions;
 }
+
+// Use current scan quotes only. Never add raw amounts of different tokens.
+export function flowTotals(
+  legs: Leg[],
+  wallet: string,
+  prices: Map<string, number>,
+) {
+  let incoming = 0,
+    outgoing = 0,
+    unpriced = 0;
+  for (const l of legs) {
+    if (l.source !== wallet && l.destination !== wallet) continue;
+    const price = prices.get(l.mint);
+    if (!price || !Number.isFinite(price * l.amount)) {
+      unpriced++;
+      continue;
+    }
+    if (l.source === wallet) outgoing += price * l.amount;
+    else incoming += price * l.amount;
+  }
+  return { incoming, outgoing, net: incoming - outgoing, unpriced };
+}

@@ -44,10 +44,17 @@ export function selectActions(
 export function actionSnapshot(item: RecoverItem) {
   return JSON.stringify([
     item.id,
+    item.kind,
+    item.spender,
+    item.tokenId,
+    item.allowance,
+    item.unlimited,
     item.account,
     item.mint,
     item.programId,
     item.rawAmount,
+    item.lamports,
+    item.decimals,
     item.delegate,
     item.reclaimSol,
     item.closeable,

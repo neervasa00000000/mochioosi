@@ -46,7 +46,7 @@ export function Fox({
   brand?: boolean;
 }) {
   const scan = mood === "scan";
-  const tail = mood === "loading";
+  const tail = scan || mood === "loading";
   const size = brand ? "mochi-mark" : scan ? "scout" : "scout-mini";
   return (
     <svg
@@ -133,7 +133,7 @@ export function Fox({
             />
           )}
           <path d="M21.5 28.7C21.5 26.6 28.5 26.6 28.5 28.7C28.5 30 26.2 32 25 32S21.5 30 21.5 28.7" />
-          {scan && (
+          {tail && (
             <g stroke="#201d18" strokeLinecap="round">
               <path d="m39 28 11 10" strokeWidth="5" />
               <circle

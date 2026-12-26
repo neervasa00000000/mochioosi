@@ -29,7 +29,9 @@ export function outgoingAfter(
         leg.destination !== from &&
         leg.mint === mint &&
         leg.amount >= min &&
-        (after === null || leg.time === null || leg.time >= after),
+        after !== null &&
+        leg.time !== null &&
+        leg.time > after,
     )
     .sort(
       (a, b) =>
@@ -41,5 +43,5 @@ export function outgoingAfter(
 export function seedTransfer(legs: Leg[], focus: string, mint = "") {
   return legs
     .filter((leg) => leg.source === focus && (!mint || leg.mint === mint))
-    .sort((a, b) => b.amount - a.amount || (b.time ?? 0) - (a.time ?? 0))[0];
+    .sort((a, b) => (b.time ?? 0) - (a.time ?? 0))[0];
 }

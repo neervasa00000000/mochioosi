@@ -79,7 +79,7 @@ export type Scan = {
   expectedConfirmed?: number;
   tokenAccounts?: string[];
   historyAccount?: string;
-  mode: "live" | "example";
+  mode: "live";
   scannedAt: string;
   provider: string;
   assets: Asset[];
