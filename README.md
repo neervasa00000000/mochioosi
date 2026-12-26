@@ -21,6 +21,7 @@ Set HELIUS_API_KEY for Helius RPC and DAS metadata, including compressed NFTs. A
 ## Included
 
 - Native SOL, SPL Token and Token-2022 balances, with optional Helius NFT metadata.
+- Assets lists indexed Ethereum and Solana NFTs, plus Bitcoin Runes, BRC-20 balances, and inscriptions from public indexes. Artwork loads through this site. Quotes appear only when the index publishes one.
 - Bitcoin UTXO balances and input/output counterparties.
 - Ethereum ETH, ERC-20 and NFT balances, with native and token-transfer history.
 - Automatic history backfill while the page stays open. Pause and resume at the current cursor. Bitcoin checks the confirmed count against the initial summary. Solana follows separate cursors for the wallet and each currently visible token account. Ethereum follows independent block positions for transactions, internal calls, ERC-20, ERC-721 and ERC-1155 transfers. The Activity table displays 100 rows at a time.

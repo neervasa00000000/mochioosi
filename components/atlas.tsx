@@ -1638,7 +1638,12 @@ export function Atlas() {
                     </div>
                   </div>
                 </div>
-                <Holdings key={scan.address} address={scan.address} chain={scan.chain}/>
+                <Holdings
+                  key={scan.address}
+                  address={scan.address}
+                  chain={scan.chain}
+                  filter={assetFilter}
+                />
                 <div
                   className="table-scroll compact-assets"
                   tabIndex={0}
@@ -1694,7 +1699,9 @@ export function Atlas() {
                 </div>
                 {!filteredAssets.length && (
                   <p className="empty-message">
-                    No matching balances in the main asset table.
+                    {assetFilter === "nft"
+                      ? "No matching NFT balances in the main asset table."
+                      : "No matching balances in the main asset table."}
                   </p>
                 )}
               </section>

@@ -1,8 +1,12 @@
 "use client";
 import { useEffect, useState } from "react";
+import { browserArtwork } from "@/lib/artwork";
 import type { ChainId } from "@/lib/chains";
+import { visibleHoldingKinds } from "@/lib/holding-kinds";
+
 type Row = {
   image?: string;
+  note?: string;
   id: string;
   name: string;
   amount: string;
@@ -17,42 +21,54 @@ type Page = {
   usdRate: number | null;
   checked: string;
 };
+
 export function Holdings({
   address,
   chain,
+  filter,
 }: {
   address: string;
   chain: ChainId;
+  filter: string;
 }) {
-  const kinds =
-    chain === "bitcoin" ? ["Runes", "BRC-20", "Inscriptions"] : ["NFTs"];
-  const [kind, setKind] = useState(kinds[0]);
+  const kinds = visibleHoldingKinds(chain, filter);
+  const kindKey = kinds.join("|");
+  const [kind, setKind] = useState(kinds[0] || "");
+  useEffect(() => {
+    const next = kindKey ? kindKey.split("|") : [];
+    if (!next.includes(kind)) setKind(next[0] || "");
+  }, [kindKey, kind]);
+  if (!kinds.length) return null;
+  const active = kinds.includes(kind) ? kind : kinds[0];
   return (
     <section className="holdings">
       <h3>
         {chain === "bitcoin"
-          ? "Bitcoin tokens and inscriptions"
+          ? filter === "nft"
+            ? "Inscriptions"
+            : "Bitcoin tokens and inscriptions"
           : "NFT inventory"}
       </h3>
       {kinds.length > 1 && (
         <div className="recover-actions">
-          {kinds.map((k) => (
+          {kinds.map((item) => (
             <button
-              key={k}
+              key={item}
               className="secondary-button"
-              aria-pressed={k === kind}
-              disabled={k === kind}
-              onClick={() => setKind(k)}
+              aria-pressed={item === active}
+              disabled={item === active}
+              onClick={() => setKind(item)}
             >
-              {k}
+              {item}
             </button>
           ))}
         </div>
       )}
-      <Pages key={address + kind} address={address} kind={kind} />
+      <Pages key={address + active} address={address} kind={active} />
     </section>
   );
 }
+
 function Pages({ address, kind }: { address: string; kind: string }) {
   const [pages, setPages] = useState<Page[]>([]),
     [cursor, setCursor] = useState(""),
@@ -70,7 +86,7 @@ function Pages({ address, kind }: { address: string; kind: string }) {
       );
       const page = await res.json();
       if (!res.ok) throw new Error(page.error);
-      if (page.next === cursor)
+      if (page.next && page.next === cursor)
         throw new Error("The provider repeated a page. Try again later.");
       if (!controller.signal.aborted) setPages((old) => [...old, page]);
     })()
@@ -103,13 +119,14 @@ function Pages({ address, kind }: { address: string; kind: string }) {
           ? "Loading " + kind + "…"
           : error ||
             (!unique.size && !last?.next
-              ? "No indexed holdings found."
-              : unique.size + " holdings loaded")}
+              ? "No indexed " + kind + " found."
+              : unique.size + " " + kind + " loaded")}
       </p>
       {last && (
         <small>
           {last.source} · Checked {new Date(last.checked).toLocaleString()}.
-          Quotes are per unit. Floors and historical sales are reference prices.
+          Quotes are per unit when the index publishes one. Missing quotes stay
+          blank.
         </small>
       )}
       {Array.from(unique.values()).map(({ row, page }) => (
@@ -160,11 +177,15 @@ function Pages({ address, kind }: { address: string; kind: string }) {
 }
 
 function Artwork({ row }: { row: Row }) {
+  const src = browserArtwork(row.image);
   const [failed, setFailed] = useState("");
-  if (!row.image || failed === row.image)
+  if (!src || failed === src)
     return (
-      <span className="holding-placeholder" aria-label="Artwork unavailable">
-        —
+      <span
+        className={row.note ? "holding-placeholder holding-note" : "holding-placeholder"}
+        aria-label={row.note || "Artwork unavailable"}
+      >
+        {row.note || "—"}
       </span>
     );
   return (
@@ -173,11 +194,11 @@ function Artwork({ row }: { row: Row }) {
       loading="lazy"
       decoding="async"
       referrerPolicy="no-referrer"
-      src={row.image}
+      src={src}
       width={80}
       height={80}
       alt={row.name + " artwork"}
-      onError={() => setFailed(row.image!)}
+      onError={() => setFailed(src)}
     />
   );
 }

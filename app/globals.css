@@ -2524,3 +2524,4 @@ body:has(.invest-full:not([hidden] *)){overflow:hidden}
 .holding-identity { display:flex; align-items:center; gap:12px; min-width:0; }
 .holding-art,.holding-placeholder { flex:none; width:80px; height:80px; object-fit:contain; border-radius:6px; background:var(--surface-muted); }
 .holding-placeholder { display:grid; place-items:center; color:var(--muted); }
+.holding-note { padding:6px; font-size:10px; line-height:1.25; text-align:left; overflow:hidden; color:var(--ink, inherit); }
