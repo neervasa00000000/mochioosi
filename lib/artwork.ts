@@ -8,6 +8,26 @@ export const mediaHosts = [
   "cloudflare-ipfs.com",
 ] as const;
 
+export function allowedArtworkUrl(value: string) {
+  try {
+    const url = new URL(value);
+    const host = url.hostname.toLowerCase();
+    return (
+      url.protocol === "https:" &&
+      !url.port &&
+      !url.username &&
+      !url.password &&
+      Boolean(host) &&
+      host !== "localhost" &&
+      !host.endsWith(".localhost") &&
+      !host.endsWith(".local") &&
+      !host.endsWith(".internal")
+    );
+  } catch {
+    return false;
+  }
+}
+
 const DATA_IMAGE =
   /^data:image\/(?:png|jpeg|jpg|gif|webp|svg\+xml);base64,[a-z0-9+/=\s]+$/i;
 

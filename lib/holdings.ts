@@ -106,13 +106,14 @@ async function ethereumNfts(address: string, cursor: string): Promise<HoldingPag
       params,
     { headers: { Referer: "https://eth.blockscout.com/" } },
   );
-  const items = Array.isArray(data?.items) ? data.items : [];
+  if (!Array.isArray(data?.items)) throw new Error("Invalid NFT inventory response");
+  const items = data.items;
   const rows: Holding[] = [];
   for (const item of items) {
     const contract = String(
       item?.token?.address_hash || item?.token?.address || "",
     ).toLowerCase();
-    const id = String(item?.id || "");
+    const id = String(item?.id ?? "");
     if (!/^0x[0-9a-f]{40}$/.test(contract) || !id) continue;
     const name =
       item?.metadata?.name ||
@@ -231,7 +232,7 @@ async function bitcoinInscriptions(
         meta?: { name?: string };
         collection?: { name?: string; floor_price?: number };
       }) => {
-        const id = String(item?.id || "");
+        const id = String(item?.id ?? "");
         if (!/^[a-f0-9]{64}i\d+$/.test(id)) return null;
         const image = artwork(inscriptionImage(id, item?.content_type));
         return {

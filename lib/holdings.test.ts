@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  allowedArtworkUrl,
   artwork,
   browserArtwork,
   ipfsFallback,
@@ -59,4 +60,27 @@ test("artwork keeps public https and data images and drops unsafe sources", () =
     artwork("https://lh3.googleusercontent.com/abc=w1000"),
     "https://lh3.googleusercontent.com/abc=w1000",
   );
+});
+
+test("artwork proxy accepts public https hosts and rejects unsafe origins", () => {
+  assert.equal(allowedArtworkUrl("https://ipfs.io/ipfs/example"), true);
+  assert.equal(
+    allowedArtworkUrl("https://gateway.irys.xyz/example/6134.png"),
+    true,
+  );
+  assert.equal(
+    allowedArtworkUrl(
+      "https://52p5u5hzgmgxrrdwwt7exunrimtafbtgoitbtxy37oare5kayeeq.mainnet-1.datasprite-cdn.com/example.png",
+    ),
+    true,
+  );
+  for (const url of [
+    "https://user@ipfs.io/art",
+    "https://ipfs.io:8443/art",
+    "http://ipfs.io/art",
+    "https://localhost/art",
+    "https://cdn.local/art",
+  ]) {
+    assert.equal(allowedArtworkUrl(url), false);
+  }
 });

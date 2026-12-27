@@ -1,4 +1,4 @@
-import { ipfsFallback, pinataFallback, sizedArtwork } from "@/lib/artwork";
+import { allowedArtworkUrl, ipfsFallback, pinataFallback, sizedArtwork } from "@/lib/artwork";
 import { assertSafeHttpsUrl } from "@/lib/http";
 import { providerSignal } from "@/lib/budget";
 
@@ -57,6 +57,7 @@ async function readImageOnce(start: string) {
   let current = start;
   let response: Response | null = null;
   for (let hop = 0; hop < 4; hop++) {
+    if (!allowedArtworkUrl(current)) return null;
     await assertSafeHttpsUrl(current);
     response = await fetch(current, {
       redirect: "manual",
@@ -69,6 +70,7 @@ async function readImageOnce(start: string) {
       },
     });
     if (response.status === 429 || response.status === 503) {
+      await response.body?.cancel();
       await new Promise((resolve) => setTimeout(resolve, 400));
       response = await fetch(current, {
         redirect: "manual",
@@ -83,7 +85,8 @@ async function readImageOnce(start: string) {
     }
     if (response.status < 300 || response.status >= 400) break;
     const location = response.headers.get("location");
-    if (!location) break;
+    await response.body?.cancel();
+    if (!location) return null;
     current = new URL(location, current).href;
     if (current.startsWith("http://")) current = "https://" + current.slice(7);
     response = null;
@@ -147,7 +150,7 @@ export async function GET(request: Request) {
           "Cache-Control": "private, max-age=300",
           "X-Content-Type-Options": "nosniff",
           "Content-Security-Policy":
-            "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:",
+            "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:",
         },
       });
     }

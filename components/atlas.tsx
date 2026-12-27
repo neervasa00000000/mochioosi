@@ -715,6 +715,7 @@ export function Atlas() {
           <span>How it works</span>
         </button>
       </header>
+      <div className="atlas-horizon" aria-hidden="true" />
       <main className="workspace-canvas">
         {loading && detectedChain && (
           <section className="scan-scene">
@@ -731,7 +732,7 @@ export function Atlas() {
               <p>Checking balances and wallet activity</p>
               <div className="scan-target">
                 <Coin chain={detectedChain} />
-                <span className="mono">{short(input, 7)}</span>
+                <span className="mono">{short(input.trim(), 8)}</span>
               </div>
             </div>
             <button
@@ -1777,7 +1778,7 @@ export function Atlas() {
           </div>
         )}
       </main>
-      {!scan && <div className="ranges" aria-hidden="true" />}
+
 
       {notice && (
         <div className="toast" role="status">
