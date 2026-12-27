@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useMemo, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { Check, Clock, ShieldCheck, X } from "lucide-react";
 import { Coin, Fox } from "@/components/marks";
 import type { PublicCheck } from "./types";
@@ -38,10 +38,16 @@ export function CheckerApp() {
     issuedAt: string;
   } | null>(null);
 
-  const canSubmit = useMemo(
-    () => Boolean(address.trim() && xUsername.trim() && postLink.trim()),
-    [address, xUsername, postLink],
-  );
+  const resultHeading = useRef<HTMLHeadingElement>(null);
+  const [signing, setSigning] = useState(false);
+  const postAuthor =
+    /^https:\/\/(?:www\.)?(?:x|twitter)\.com\/([a-z0-9_]{1,15})\/status\/\d+(?:[/?#]|$)/i.exec(
+      postLink.trim(),
+    )?.[1];
+  const inferredUsername = postAuthor?.toLowerCase() === "i" ? "" : postAuthor;
+  useEffect(() => {
+    if (result) resultHeading.current?.focus();
+  }, [result]);
 
   async function proveOwnership() {
     setError("");
@@ -58,6 +64,7 @@ export function CheckerApp() {
       );
       return;
     }
+    setSigning(true);
     try {
       const accounts = (await ethereum.request({
         method: "eth_requestAccounts",
@@ -78,7 +85,11 @@ export function CheckerApp() {
       );
       setOwnership({ signature, issuedAt });
     } catch {
-      setError("The wallet did not complete the ownership signature.");
+      setError(
+        "Signing was cancelled or unavailable. You can still submit your application.",
+      );
+    } finally {
+      setSigning(false);
     }
   }
 
@@ -93,13 +104,15 @@ export function CheckerApp() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           address: address.trim(),
-          xUsername: xUsername.trim(),
+          xUsername: inferredUsername || xUsername.trim(),
           postLink: postLink.trim(),
           signature: ownership?.signature,
           issuedAt: ownership?.issuedAt,
         }),
       });
-      const payload = (await response.json()) as PublicCheck & { error?: string };
+      const payload = (await response.json()) as PublicCheck & {
+        error?: string;
+      };
       if (!response.ok || payload.result === "ERROR" || payload.error) {
         setError(
           payload.error ||
@@ -118,7 +131,7 @@ export function CheckerApp() {
   }
 
   return (
-    <div className="wl-shell home">
+    <div className="wl-shell wl-public">
       <header className="mast">
         <a className="wordmark" href="/">
           <Fox brand mood="idle" />
@@ -130,80 +143,101 @@ export function CheckerApp() {
       </header>
       <main className="wl-main">
         <h1>
-          Allowlist <em>check.</em>
+          Check your <em>eligibility.</em>
         </h1>
         <p className="wl-lead">
-          Paste a public Ethereum address. The checker reads live chain data and
-          returns FAIL or PENDING MANUAL CHECK. It never asks for a seed phrase
-          or private key.
+          Apply for the allowlist with your Ethereum address and a link to your
+          X post. We check your wallet activity first. If it qualifies, a
+          reviewer checks your post.
         </p>
         <form className="wl-form" onSubmit={onSubmit}>
-          <label>
-            Public Ethereum wallet
-            <input
-              value={address}
-              onChange={(event) => {
-                setAddress(event.target.value);
-                setOwnership(null);
-              }}
-              spellCheck={false}
-              autoCapitalize="none"
-              autoComplete="off"
-              placeholder="0x…"
-              required
-            />
-            <span className="wl-help">
-              Public address only. Optional signature only proves you control
-              that wallet.
-            </span>
-          </label>
-          <label>
-            X username
-            <input
-              value={xUsername}
-              onChange={(event) => setXUsername(event.target.value)}
-              autoCapitalize="none"
-              autoComplete="off"
-              placeholder="yourname"
-              required
-            />
-          </label>
-          <label>
-            X post link
-            <input
-              value={postLink}
-              onChange={(event) => setPostLink(event.target.value)}
-              autoCapitalize="none"
-              autoComplete="off"
-              placeholder="https://x.com/yourname/status/…"
-              required
-            />
-            <span className="wl-help">
-              X proof is reviewed by a person. The checker never auto-passes it.
-            </span>
-          </label>
-          <div className="wl-actions">
+          <fieldset
+            disabled={loading || signing}
+            onChange={() => {
+              setResult(null);
+              setError("");
+            }}
+          >
+            <label>
+              Ethereum wallet address
+              <input
+                pattern="0x[0-9a-fA-F]{40}"
+                title="Enter the 42-character Ethereum address beginning with 0x."
+                value={address}
+                onChange={(event) => {
+                  setAddress(event.target.value);
+                  setOwnership(null);
+                }}
+                spellCheck={false}
+                autoCapitalize="none"
+                autoComplete="off"
+                placeholder="0x…"
+                required
+              />
+              <span className="wl-help">
+                Copy your public address from your wallet’s Receive screen.
+              </span>
+            </label>
+            <label>
+              X post link
+              <input
+                type="url"
+                value={postLink}
+                onChange={(event) => setPostLink(event.target.value)}
+                autoCapitalize="none"
+                autoComplete="off"
+                placeholder="https://x.com/yourname/status/…"
+                required
+              />
+              <span className="wl-help">
+                Open your post on X, choose Share, then Copy link.
+              </span>
+            </label>
+            {inferredUsername ? (
+              <p className="wl-help">Applying as @{inferredUsername}</p>
+            ) : (
+              /\/status\/\d+/.test(postLink.trim()) && (
+                <label>
+                  X username
+                  <input
+                    value={xUsername}
+                    onChange={(event) => setXUsername(event.target.value)}
+                    autoCapitalize="none"
+                    autoComplete="off"
+                    placeholder="yourname"
+                    required
+                  />
+                </label>
+              )
+            )}
+            <details className="wl-ownership">
+              <summary>Verify wallet ownership (optional)</summary>
+              <p className="wl-help">
+                Sign a message to confirm this address is yours. You can apply
+                without connecting a wallet.
+              </p>
+              <button
+                className="wl-secondary"
+                type="button"
+                onClick={proveOwnership}
+                disabled={loading}
+              >
+                {signing ? "Waiting for wallet…" : "Sign ownership message"}
+              </button>
+              {ownership && (
+                <span className="wl-help">
+                  <ShieldCheck size={14} /> Ownership signature ready
+                </span>
+              )}
+            </details>
             <button
               className="primary-button"
               type="submit"
-              disabled={loading || !canSubmit}
+              disabled={loading || signing}
             >
-              {loading ? "Checking live wallet…" : "Check wallet"}
+              {loading ? "Checking wallet activity…" : "Check eligibility"}
             </button>
-            <button
-              className="wl-secondary"
-              type="button"
-              onClick={proveOwnership}
-              disabled={loading}
-            >
-              Optional: prove ownership
-            </button>
-            {ownership && (
-              <span className="wl-help">
-                <ShieldCheck size={14} /> Ownership signature ready
-              </span>
-            )}
-          </div>
+          </fieldset>
         </form>
         {error && (
           <p className="wl-error" role="alert">
@@ -212,130 +246,157 @@ export function CheckerApp() {
         )}
         {result && result.result !== "ERROR" && (
           <section className="wl-result" aria-live="polite">
-            <p className={"wl-verdict " + verdictClass(result.result)}>
-              {result.result}
-            </p>
+            <h2
+              tabIndex={-1}
+              ref={resultHeading}
+              className={"wl-verdict " + verdictClass(result.result)}
+            >
+              {result.result === "PASS"
+                ? "Application approved"
+                : result.result === "FAIL"
+                  ? "Wallet requirements not met"
+                  : "Awaiting manual review"}
+            </h2>
             <p className="wl-help wl-wallet-line">
               <Coin chain="ethereum" />
               <span className="mono">{result.wallet}</span>
               {result.ownershipVerified ? " · ownership verified" : ""}
             </p>
-            <dl className="wl-metrics">
-              <div>
-                <dt>Wallet age</dt>
-                <dd>{result.summary.walletAgeLabel}</dd>
-              </div>
-              <div>
-                <dt>Balance USD</dt>
-                <dd>
-                  {result.summary.balanceUsd === null
-                    ? "Unavailable"
-                    : "$" + result.summary.balanceUsd.toFixed(2)}
-                </dd>
-              </div>
-              <div>
-                <dt>NFTs held</dt>
-                <dd>{result.summary.nftsHeld}</dd>
-              </div>
-              <div>
-                <dt>NFTs sold</dt>
-                <dd>{result.summary.nftsSold}</dd>
-              </div>
-              <div>
-                <dt>Median hold days</dt>
-                <dd>
-                  {result.summary.medianHoldDays === null
-                    ? "None"
-                    : result.summary.medianHoldDays.toFixed(1)}
-                </dd>
-              </div>
-              <div>
-                <dt>Fast flips</dt>
-                <dd>{result.summary.fastFlips}</dd>
-              </div>
-              <div>
-                <dt>Linked wallet warning</dt>
-                <dd>{result.summary.linkedWarning}</dd>
-              </div>
-            </dl>
-            <ol className="wl-rules">
-              {result.rules.map((rule) => (
-                <li key={rule.id}>
-                  <div className="wl-rule-head">
-                    <span
-                      className={
-                        "wl-mark " +
-                        (rule.id === "twitter"
-                          ? "wait"
-                          : rule.pass
-                            ? "ok"
-                            : "no")
-                      }
-                    >
-                      {rule.id === "twitter" ? (
-                        <Clock size={16} aria-label="Pending manual check" />
-                      ) : rule.pass ? (
-                        <Check size={16} aria-label="Pass" />
-                      ) : (
-                        <X size={16} aria-label="Fail" />
-                      )}
-                    </span>
-                    <span>{rule.label}</span>
-                  </div>
-                  <p>Found: {rule.found}</p>
-                  <p className="wl-help">{rule.detail}</p>
-                  {rule.evidence.length > 0 && (
-                    <div className="wl-evidence">
-                      {rule.evidence.map((item) => (
-                        <a
-                          key={item.href + item.label}
-                          href={item.href}
-                          target="_blank"
-                          rel="noreferrer"
-                        >
-                          {item.label}
-                        </a>
-                      ))}
-                    </div>
-                  )}
-                </li>
-              ))}
-            </ol>
-            {result.heldNotes.length > 0 && (
-              <div className="wl-notes">
-                <h2>Held bought or minted NFTs</h2>
-                <ul>
-                  {result.heldNotes.slice(0, 8).map((note) => (
-                    <li key={note.contract + note.tokenId}>
-                      <a href={note.opensea} target="_blank" rel="noreferrer">
-                        {note.name}
-                      </a>
-                      {" · "}
-                      {note.holdDays.toFixed(1)} days · {note.acquiredBy}
-                      {" · floor "}
-                      {note.floorUsd === null
-                        ? "unavailable"
-                        : "$" + note.floorUsd.toFixed(2)}
-                    </li>
+            <p>
+              {result.result === "FAIL"
+                ? "Check the requirements below to see which ones your wallet missed."
+                : result.result === "PASS"
+                  ? "Your application has been approved."
+                  : "Your application is waiting for a reviewer."}
+            </p>
+            {result.result === "FAIL" && (
+              <ul className="wl-missed">
+                {result.rules
+                  .filter((rule) => !rule.pass && rule.id !== "twitter")
+                  .map((rule) => (
+                    <li key={rule.id}>{rule.label}</li>
                   ))}
-                </ul>
-                {result.heldNotes.length > 8 && (
-                  <p className="wl-help">
-                    Showing 8 of {result.heldNotes.length} bought or minted NFTs
-                    still held.
-                  </p>
-                )}
-              </div>
+              </ul>
             )}
-            <div className="wl-sources">
-              <p>Checked {new Date(result.checkedAt).toLocaleString()}</p>
-              {result.sources.map((source) => (
-                <p key={source.name + source.fetchedAt}>
-                  Source · {source.name} · fetched{" "}
-                  {new Date(source.fetchedAt).toLocaleString()}
-                </p>
-              ))}
-            </div>
+            <details className="wl-breakdown">
+              <summary>View wallet checks and evidence</summary>
+              <dl className="wl-metrics">
+                <div>
+                  <dt>Wallet age</dt>
+                  <dd>{result.summary.walletAgeLabel}</dd>
+                </div>
+                <div>
+                  <dt>Balance USD</dt>
+                  <dd>
+                    {result.summary.balanceUsd === null
+                      ? "Unavailable"
+                      : "$" + result.summary.balanceUsd.toFixed(2)}
+                  </dd>
+                </div>
+                <div>
+                  <dt>NFTs held</dt>
+                  <dd>{result.summary.nftsHeld}</dd>
+                </div>
+                <div>
+                  <dt>NFTs sold</dt>
+                  <dd>{result.summary.nftsSold}</dd>
+                </div>
+                <div>
+                  <dt>Median hold days</dt>
+                  <dd>
+                    {result.summary.medianHoldDays === null
+                      ? "None"
+                      : result.summary.medianHoldDays.toFixed(1)}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Fast flips</dt>
+                  <dd>{result.summary.fastFlips}</dd>
+                </div>
+                <div>
+                  <dt>Linked wallet warning</dt>
+                  <dd>{result.summary.linkedWarning}</dd>
+                </div>
+              </dl>
+              <ol className="wl-rules">
+                {result.rules.map((rule) => (
+                  <li key={rule.id}>
+                    <div className="wl-rule-head">
+                      <span
+                        className={
+                          "wl-mark " +
+                          (rule.id === "twitter"
+                            ? "wait"
+                            : rule.pass
+                              ? "ok"
+                              : "no")
+                        }
+                      >
+                        {rule.id === "twitter" ? (
+                          <Clock size={16} aria-label="Pending manual check" />
+                        ) : rule.pass ? (
+                          <Check size={16} aria-label="Pass" />
+                        ) : (
+                          <X size={16} aria-label="Fail" />
+                        )}
+                      </span>
+                      <span>{rule.label}</span>
+                    </div>
+                    <p>Found: {rule.found}</p>
+                    <p className="wl-help">{rule.detail}</p>
+                    {rule.evidence.length > 0 && (
+                      <div className="wl-evidence">
+                        {rule.evidence.map((item) => (
+                          <a
+                            key={item.href + item.label}
+                            href={item.href}
+                            target="_blank"
+                            rel="noreferrer"
+                          >
+                            {item.label}
+                          </a>
+                        ))}
+                      </div>
+                    )}
+                  </li>
+                ))}
+              </ol>
+              {result.heldNotes.length > 0 && (
+                <div className="wl-notes">
+                  <h2>Held bought or minted NFTs</h2>
+                  <ul>
+                    {result.heldNotes.slice(0, 8).map((note) => (
+                      <li key={note.contract + note.tokenId}>
+                        <a href={note.opensea} target="_blank" rel="noreferrer">
+                          {note.name}
+                        </a>
+                        {" · "}
+                        {note.holdDays.toFixed(1)} days · {note.acquiredBy}
+                        {" · floor "}
+                        {note.floorUsd === null
+                          ? "unavailable"
+                          : "$" + note.floorUsd.toFixed(2)}
+                      </li>
+                    ))}
+                  </ul>
+                  {result.heldNotes.length > 8 && (
+                    <p className="wl-help">
+                      Showing 8 of {result.heldNotes.length} bought or minted
+                      NFTs still held.
+                    </p>
+                  )}
+                </div>
+              )}
+              <div className="wl-sources">
+                <p>Checked {new Date(result.checkedAt).toLocaleString()}</p>
+                {result.sources.map((source) => (
+                  <p key={source.name + source.fetchedAt}>
+                    Source · {source.name} · fetched{" "}
+                    {new Date(source.fetchedAt).toLocaleString()}
+                  </p>
+                ))}
+              </div>
+            </details>
           </section>
         )}
       </main>

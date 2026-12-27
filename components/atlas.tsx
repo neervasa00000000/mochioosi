@@ -715,7 +715,6 @@ export function Atlas() {
           <span>How it works</span>
         </button>
       </header>
-      <div className="atlas-horizon" aria-hidden="true" />
       <main className="workspace-canvas">
         {loading && detectedChain && (
           <section className="scan-scene">
@@ -750,10 +749,8 @@ export function Atlas() {
         )}
         {!scan && !loading && (
           <section className="intro">
-            <h1>Wallet explorer</h1>
-            <p>
-              See balances, activity and direct connections on Solana, Bitcoin and Ethereum.
-            </p>
+            <h1>Explore a <em>wallet.</em></h1>
+            <p>See balances, follow transfers and find connected addresses.</p>
             <form onSubmit={submit} className="address-panel">
               <div className="address-row">
                 <div className="lookup">
@@ -831,6 +828,11 @@ export function Atlas() {
                 </button>
               </div>
             </form>
+            <ul className="supported-networks" aria-label="Supported networks">
+              {(["bitcoin", "ethereum", "solana"] as const).map(chain => (
+                <li key={chain}><Coin chain={chain} />{CHAINS[chain].name}</li>
+              ))}
+            </ul>
             <details className="scan-privacy"><summary>What can I do with a public address?</summary><p>Scan without signing up. Enter only a public address. Keep private keys and recovery phrases private. To recover SOL deposits or remove Ethereum spending permissions, connect the matching wallet and review each change before signing.</p></details>
           </section>
         )}

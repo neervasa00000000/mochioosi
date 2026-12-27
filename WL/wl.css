@@ -229,3 +229,15 @@
     border-bottom: 1px solid var(--line);
   }
 }
+
+.wl-public { --gutter: clamp(20px, 4vw, 80px); }
+.wl-public .wl-main { max-width: 660px; padding-top: clamp(32px, 7vh, 80px); }
+.wl-public .wl-main h1 { color: var(--ink); }
+.wl-public .wl-form { background: transparent; border: 0; border-top: 1px solid var(--line); border-radius: 0; padding: 24px 0; box-shadow: none; }
+.wl-public fieldset { min-width: 0; display: grid; gap: 18px; }
+.wl-public .primary-button { justify-self: start; padding-inline: 24px; }
+.wl-public summary { cursor: pointer; font-weight: 600; padding-block: 8px; }
+.wl-ownership .wl-help { margin-bottom: 8px; }
+.wl-public .wl-result { border: 0; border-top: 2px solid var(--accent); background: transparent; padding: 20px 0; }
+.wl-breakdown { margin-top: 12px; }
+.wl-wallet-line { overflow-wrap: anywhere; }
