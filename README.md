@@ -35,6 +35,7 @@ Set HELIUS_API_KEY for Helius RPC and DAS metadata, including compressed NFTs. A
 - Browser-local saved addresses and JSON export.
 - Recover tools for empty Solana token-account rent, extra rent above the live minimum, wrapped SOL, Pump.fun cashback, token delegates, idle stake, optional token and NFT burns, and Ethereum token, NFT, and Permit2 approvals. mochioosi never takes a private key or a service fee; the connected wallet signs each action. Opening Revoke approvals starts an indexed preview and a separate backward scan of approval logs in ranges of up to 100,000 blocks. The app checks current permissions on-chain and shows failed ranges or missing checks. Optional `ETHERSCAN_API_KEY` is a backup history source.
 - Optional Redis cache and PostgreSQL scan snapshots.
+- Ethereum NFT allowlist checker at `/wl`, with a password-protected admin page at `/wl/admin`. Details are in `WL/README.md`.
 - An explicit coverage panel and partial-result notices.
 
 ## Storage

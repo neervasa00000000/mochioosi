@@ -17,6 +17,7 @@ const ALLOWED_HOSTS = new Set([
   "api.ethplorer.io",
   "api.etherscan.io",
   "api.routescan.io",
+  "api.opensea.io",
 ]);
 
 function isPrivateIp(ip: string) {
