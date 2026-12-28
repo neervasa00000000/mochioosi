@@ -142,6 +142,13 @@ export function SolRecovery({
     acknowledge(false);
     dialog.current?.showModal();
   };
+  if (!loading && warnings && !items.length) return (
+    <section className="sol-view sol-empty" role="status">
+      <h2>No recovery actions available</h2>
+      <p>{warnings.length ? warnings.join(" ") : "No eligible accounts, deposits or rewards were found for this wallet."}</p>
+      <button className="secondary-button" onClick={refresh} disabled={busy}>Check again</button>
+    </section>
+  );
   return (
     <section className="sol-view">
       <header className="sol-head">

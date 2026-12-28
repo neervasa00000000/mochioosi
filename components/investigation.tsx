@@ -1,4 +1,5 @@
 "use client";
+import { solanaAssetId, WRAPPED_SOL, NATIVE_SOL } from "@/lib/asset-id";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowDownLeft,
@@ -103,7 +104,8 @@ export function Investigation({
   useEffect(() => {
     try {
       const data = JSON.parse(localStorage.getItem(storage) ?? "[]");
-      if (Array.isArray(data)) setSaved(data);
+      if (Array.isArray(data)) setSaved(data.map(item => scan.chain === "solana" && Array.isArray(item.legs)
+        ? { ...item, legs: item.legs.map((leg: Leg) => ({ ...leg, mint: solanaAssetId(leg.mint, leg.symbol), id: leg.mint === WRAPPED_SOL && leg.symbol === "SOL" ? leg.id.replaceAll(WRAPPED_SOL, NATIVE_SOL) : leg.id })) } : item));
     } catch {
       /* storage disabled */
     }
@@ -395,7 +397,7 @@ export function Investigation({
     )
       void loadHistory(id, 1);
   }
-  async function traceFunds(steps: number, exact?: Leg) {
+  async function traceFunds(steps: number, exact?: Leg, continuePath = false) {
     if (tracingRunRef.current || loading) return;
     hopStop.current = false;
     tracingRunRef.current = true;
@@ -403,10 +405,10 @@ export function Investigation({
     setError("");
     try {
       const seed =
-        exact ??
+        (continuePath ? hops[0] : undefined) ?? exact ??
         selectedEdge?.legs[0] ??
         seedTransfer(filtered, focus, filters.mint);
-      setHops([]);
+      if (!continuePath) setHops([]);
       if (!seed) {
         setError(
           filters.mint
@@ -424,9 +426,9 @@ export function Investigation({
         return;
       }
       pin([seed]);
-      const path = [seed];
+      const path = continuePath && hops.length ? [...hops] : [seed];
       setHops([...path]);
-      let wallet = seed.destination;
+      let wallet = path[path.length - 1].destination;
 
       for (let step = 1; step < steps; step++) {
         if (hopStop.current) break;
@@ -556,6 +558,7 @@ export function Investigation({
       </div>
       {tracing && (
         <div className="inv-tools">
+          <details className="trace-menu"><summary className="secondary-button">Trace options</summary><div className="trace-menu-content">
           <input
             placeholder="Name this trace"
             aria-label="Trace name"
@@ -611,19 +614,14 @@ export function Investigation({
           >
             New trace
           </button>
+          <button className="secondary-button" disabled={tracingRun || !!loading} onClick={() => void traceFunds(4)}>Trace up to 4 hops</button>
+          </div></details>
           <button
             className="primary-button"
             disabled={tracingRun || !!loading}
-            onClick={() => void traceFunds(4)}
+            onClick={() => void traceFunds(2, undefined, true)}
           >
-            Trace 4 hops
-          </button>
-          <button
-            className="secondary-button"
-            disabled={tracingRun || !!loading}
-            onClick={() => void traceFunds(2)}
-          >
-            Trace next hop
+            Trace next
           </button>
           {tracingRun && (
             <button
@@ -914,12 +912,6 @@ export function Investigation({
           )}
           {error && <p role="alert">{error}</p>}
           {tracing && hops.length > 0 && (
-            <p>
-              Possible path · each step uses a later transfer of the same asset.
-              Other transfers may be missing.
-            </p>
-          )}
-          {tracing && hops.length > 0 && (
             <ol className="inv-hops">
               {hops.map((leg, index) => (
                 <li key={leg.id}>
@@ -943,12 +935,6 @@ export function Investigation({
                 </li>
               ))}
             </ol>
-          )}
-          {tracing && !hops.length && !trace.legs.length && (
-            <p>
-              Trace follows the earliest later transfer of the same asset found
-              in loaded records. Each step is a possible path.
-            </p>
           )}
           {!board && (
             <div className="inv-filters">
@@ -1146,7 +1132,10 @@ export function Investigation({
           )}
         </aside>
       </div>
-      <p className="inv-note">
+      <div className="inv-note">
+        <p>{scan.chain === "bitcoin" ? "Output spends are verified; onward paths may include change." : "Paths show possible onward transfers, not proof of ownership."}</p>
+        <details><summary>Evidence and coverage</summary>
+        <p>
         {tracing
           ? "Pinned transfers stay on the map when you filter the list. Saved traces are local to this browser. "
           : "Map counts reflect loaded transfers, including small amounts. "}
@@ -1160,7 +1149,8 @@ export function Investigation({
           ? (scan.chain === "bitcoin" ? "Evidence: output spend confirmed by matching transaction outpoints. Outputs in a spending transaction can include change. " : "Evidence: possible path based on asset and time. Each hop uses the earliest later transfer found. ") + "Each step checks up to three more address pages. "
           : ""}
         A path does not prove ownership or that the same funds moved onward.
-      </p>
+        </p></details>
+      </div>
     </section>
   );
 }

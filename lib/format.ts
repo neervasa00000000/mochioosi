@@ -5,6 +5,7 @@ export function short(value: string, length = 4) {
 }
 export function usd(value: number | null) {
   if (value === null) return "Unpriced";
+  if (value !== 0 && Math.abs(value) < 0.01) return "$" + value.toLocaleString("en-US", { maximumSignificantDigits: 3 });
   return new Intl.NumberFormat("en-US", {
     style: "currency",
     currency: "USD",

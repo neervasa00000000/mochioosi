@@ -16,7 +16,7 @@ export const CHAINS: Record<ChainId, ChainInfo> = {
     name: "Solana",
     nativeSymbol: "SOL",
     nativeName: "Solana",
-    nativeMint: "So11111111111111111111111111111111111111112",
+    nativeMint: "SOL",
     dust: 0.00001,
     explorerName: "Solscan",
   },

@@ -15,10 +15,12 @@ export function Pulse({
   scan,
   wallets,
   open,
+  remove,
 }: {
   scan: Scan | null;
   wallets: { address: string; label: string }[];
   open: (address: string) => void;
+  remove: (address: string) => void;
 }) {
   const [snapshots, setSnapshots] = useState<Snapshots>({});
   useEffect(() => {
@@ -31,7 +33,7 @@ export function Pulse({
     } catch {
       /* A scan can start a fresh history. */
     }
-  }, []);
+  }, [wallets]);
   useEffect(() => {
     if (
       !scan ||
@@ -63,7 +65,7 @@ export function Pulse({
   return (
     <section className="pulse" aria-label="Saved wallet dashboard">
       <h2>Your wallets</h2>
-      <p>Changes between your scans. Open a wallet to refresh it.</p>
+      <p>Native balance only · changes between your scans.</p>
       <ul>
         {wallets.map((wallet) => {
           const item = snapshots[wallet.address];
@@ -97,13 +99,14 @@ export function Pulse({
                           " since previous scan"}
                     </small>
                     <small>
-                      Checked {new Date(item.checked).toLocaleString()}
+                      Last checked {new Date(item.checked).toLocaleString()}
                     </small>
                   </>
                 ) : (
                   <small>Open to record a balance</small>
                 )}
               </div>
+              <button type="button" onClick={() => open(wallet.address)}>Refresh</button>
               <button
                 type="button"
                 onClick={() => {
@@ -132,6 +135,12 @@ export function Pulse({
               >
                 Rename
               </button>
+              <button type="button" onClick={() => {
+                remove(wallet.address);
+                setSnapshots(old => {
+                  const next = { ...old }; delete next[wallet.address]; return next;
+                });
+              }} aria-label={"Remove " + (item?.label || wallet.label)}>Remove</button>
             </li>
           );
         })}

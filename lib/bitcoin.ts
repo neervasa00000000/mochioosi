@@ -3,7 +3,7 @@ import { CHAINS } from "./chains";
 import { safeFetch, rememberAllowedHost } from "./http";
 import { nativePrices } from "./prices";
 import { buildNetwork } from "./intelligence";
-import { cached, saveScan } from "./storage";
+import { cached, saveScan, scanResult } from "./storage";
 import { withRpcBudget } from "./budget";
 import { ProviderError } from "./rpc";
 import type { Activity, Asset, HistoryPage, Scan, Transfer } from "./types";
@@ -110,8 +110,7 @@ function parseTx(tx: BtcTx, wallet: string): Activity {
     status: "success",
     kind: transfers.length ? "transfer" : "activity",
     description: transfers.length
-      ? transfers.length +
-        (transfers.length === 1 ? " transfer of BTC" : " transfers of BTC")
+      ? (walletSpent ? "Sent BTC" : "Received BTC")
       : ambiguous
         ? "Bitcoin transaction with multiple or unknown input addresses"
         : "Bitcoin transaction",
@@ -171,8 +170,8 @@ export async function bitcoinHistory(
   );
 }
 
-export async function scanBitcoin(address: string): Promise<Scan> {
-  return cached("scan:bitcoin-v2:" + address, 45, () =>
+export async function scanBitcoin(address: string, fresh = false): Promise<Scan> {
+  return scanResult(fresh, "scan:bitcoin-v3:" + address, 45, () =>
     withRpcBudget(async () => {
       const warnings: string[] = [];
       const [info, history, quotes] = await Promise.all([

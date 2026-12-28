@@ -1,4 +1,5 @@
 export type Asset = {
+  exclusion?: "burn" | "liquidity";
   mint: string;
   symbol: string;
   name: string;
@@ -79,6 +80,7 @@ export type HistoryPage = {
 export type ChainId = "solana" | "bitcoin" | "ethereum";
 
 export type Scan = {
+  accountKind?: import("./account-kind").AccountKind;
   address: string;
   chain: ChainId;
   nativeSymbol: string;

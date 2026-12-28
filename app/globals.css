@@ -2593,3 +2593,20 @@ html { scrollbar-gutter: stable; }
 @media(max-width:600px) { .pulse li { flex-wrap: wrap; } .pulse li > div { flex-basis: 100%; order: 3; } }
 
 .quote-note { display: block; color: var(--muted); font-size: 11px; font-family: var(--font-sans), sans-serif; }
+
+.account-kind { color: var(--muted); font-weight: 600; padding: 10px 0; }
+.scan-progress { display: flex; gap: 8px 24px; flex-wrap: wrap; color: var(--muted); font-size: 12px; }
+.history-progress summary { cursor: pointer; font-size: 12px; }
+.history-progress details p { margin: 8px 0; font-size: 12px; }
+.asset-pagination { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 16px; flex-wrap: wrap; font-size: 12px; }
+.assets-controls > label { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.assets-controls > select { border: 1px solid var(--line); border-radius: 6px; padding: 8px; }
+.trace-menu { position: relative; }
+.trace-menu summary { cursor: pointer; }
+.trace-menu-content { position: absolute; z-index: 12; top: calc(100% + 6px); left: 0; width: min(280px, 75vw); background: white; border: 1px solid var(--line); border-radius: 8px; padding: 12px; display: grid; gap: 10px; box-shadow: 0 8px 24px #211b1314; }
+.pulse { order: -1; margin-top: 0; margin-bottom: 24px; }
+.home:has(.pulse) .intro h1 { font-size: clamp(38px, 5vw, 64px); }
+.home:has(.pulse) .intro { padding-top: 20px; }
+.home:has(.pulse) .workspace-canvas { margin-block: 0 auto; }
+.pulse li { flex-wrap: wrap; }
+@media(max-width:600px) { .scan-progress { gap: 8px 16px; } .trace-menu-content { left: 0; } }

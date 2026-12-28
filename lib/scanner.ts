@@ -1,4 +1,7 @@
 import "server-only";
+import { PublicKey } from "@solana/web3.js";
+import { accountKind } from "./account-kind";
+import { WRAPPED_SOL } from "./asset-id";
 import { liquidValue } from "./valuation";
 import { budgetAborted, waitForRetry } from "./budget";
 import {
@@ -9,7 +12,7 @@ import {
   ProviderError,
   dedicatedSolana,
 } from "./rpc";
-import { cached, saveScan } from "./storage";
+import { cached, saveScan, scanResult } from "./storage";
 import {
   buildNetwork,
   parseTransaction,
@@ -162,8 +165,8 @@ async function assetsFor(address: string, warnings: string[]) {
     const metadata = dasResult.find((item) => item.id === mint);
     result.push({
       mint,
-      symbol: mint === SOL ? "WSOL" : metadata?.content?.metadata?.symbol || mint.slice(0, 5),
-      name: mint === SOL ? "Wrapped SOL" : metadata?.content?.metadata?.name || "Token " + mint.slice(0, 5),
+      symbol: mint === WRAPPED_SOL ? "WSOL" : metadata?.content?.metadata?.symbol || mint.slice(0, 5),
+      name: mint === WRAPPED_SOL ? "Wrapped SOL" : metadata?.content?.metadata?.name || "Token " + mint.slice(0, 5),
       balance: amount,
       rawBalance: tokenAmount.amount,
       decimals: tokenAmount.decimals,
@@ -194,7 +197,7 @@ async function assetsFor(address: string, warnings: string[]) {
   }
   const priceMap = await tokenPrices(
     "solana",
-    result.filter((asset) => asset.kind !== "nft").map((asset) => asset.kind === "native" ? SOL : asset.mint),
+    result.filter((asset) => asset.kind !== "nft").map((asset) => asset.kind === "native" ? WRAPPED_SOL : asset.mint),
   );
   for (const asset of result) {
     if (asset.kind === "nft" || asset.kind === "native") continue;
@@ -205,7 +208,8 @@ async function assetsFor(address: string, warnings: string[]) {
     asset.quoteCheckedAt = quote.checkedAt;
     asset.price = quote.price;
     asset.value = liquidValue(asset.balance, quote.price, quote.liquidityUsd);
-    if (asset.mint !== SOL) {
+          if (asset.value === null) asset.exclusion = "liquidity";
+    if (asset.mint !== WRAPPED_SOL) {
       asset.name = quote.name;
       asset.symbol = quote.symbol;
     }
@@ -307,7 +311,7 @@ async function solanaHistory(
   account = address,
 ): Promise<HistoryPage> {
   return cached(
-    "history-v2:" + address + ":" + (before ?? "latest") + ":" + account,
+    "history-v3:" + address + ":" + (before ?? "latest") + ":" + account,
     45,
     () =>
       withRpcBudget(async () => {
@@ -413,10 +417,18 @@ async function classify(addresses: string[], warnings: string[]) {
   return classifications;
 }
 
+async function solanaAccountKind(address: string) {
+  try {
+    const result = await rpc<{ value: Parameters<typeof accountKind>[0] }>("getAccountInfo", [address, { encoding: "jsonParsed", commitment: "confirmed" }]);
+    const kind = accountKind(result.value);
+    return kind === "wallet" && !PublicKey.isOnCurve(new PublicKey(address).toBytes()) ? "unsupported" : kind;
+  } catch { return "unknown" as const; }
+}
+
 export async function solanaBalancePreview(address: string): Promise<Scan> {
-  const native = await rpc<{ value: number }>("getBalance", [address, { commitment: "confirmed" }]);
+  const [native, kind] = await Promise.all([rpc<{ value: number }>("getBalance", [address, { commitment: "confirmed" }]), solanaAccountKind(address)]);
   return {
-    address, chain: "solana", nativeSymbol: "SOL", mode: "live", scannedAt: new Date().toISOString(),
+    accountKind: kind, address, chain: "solana", nativeSymbol: "SOL", mode: "live", scannedAt: new Date().toISOString(),
     provider: providerName(), assets: [{ mint: SOL, symbol: "SOL", name: "Solana", kind: "native",
       balance: native.value / 1e9, rawBalance: String(native.value), decimals: 9, price: null, value: null }],
     activities: [], nodes: [], edges: [], nextCursor: null, oldestReached: false,
@@ -426,16 +438,17 @@ export async function solanaBalancePreview(address: string): Promise<Scan> {
 }
 
 const pending = new Map<string, Promise<Scan>>();
-export async function scanWallet(address: string): Promise<Scan> {
+export async function scanWallet(address: string, fresh = false): Promise<Scan> {
   const chain = detectChain(address);
   if (!chain) throw new Error("Unsupported address.");
   const normalized = normalizeAddress(address, chain);
-  if (chain === "bitcoin") return scanBitcoin(normalized);
-  if (chain === "ethereum") return scanEthereum(normalized);
+  if (chain === "bitcoin") return scanBitcoin(normalized, fresh);
+  if (chain === "ethereum") return scanEthereum(normalized, fresh);
   const existing = pending.get(normalized);
-  if (existing) return existing;
-  const promise = cached(
-    "scan-v2:" + normalized,
+  if (existing && !fresh) return existing;
+  const promise = scanResult(
+    fresh,
+    "scan-v3:" + normalized,
     45,
     () =>
       withRpcBudget(async () => {
@@ -450,7 +463,7 @@ export async function scanWallet(address: string): Promise<Scan> {
               "Transaction history is unavailable. Wallet discovery is incomplete.",
             ],
           }));
-        const [assetResult, history] = await Promise.all([assetsFor(normalized, warnings), historyPromise]);
+        const [assetResult, history, kind] = await Promise.all([assetsFor(normalized, warnings), historyPromise, solanaAccountKind(normalized)]);
         warnings.push(...history.warnings);
         const candidates = buildNetwork(normalized, history.activities);
         const roles = await classify(
@@ -477,6 +490,7 @@ export async function scanWallet(address: string): Promise<Scan> {
               " native transfers below 0.00001 SOL excluded from discovery as possible dust.",
           );
         const scan: Scan = {
+          accountKind: kind,
           tokenAccounts: [...new Set(assetResult.tokenAccounts)],
           address: normalized,
           chain: "solana",
@@ -519,6 +533,6 @@ export async function scanWallet(address: string): Promise<Scan> {
   try {
     return await promise;
   } finally {
-    pending.delete(normalized);
+    if (pending.get(normalized) === promise) pending.delete(normalized);
   }
 }

@@ -39,6 +39,7 @@ import {
   historyDate,
 } from "@/lib/history";
 import { Coin, Fox } from "./marks";
+import { accountLabel } from "@/lib/account-kind";
 import { Pulse } from "./pulse";
 import { Holdings } from "./holdings";
 import { RecoverPanel } from "./recover";
@@ -103,6 +104,12 @@ export function Atlas() {
   const [expandedAddresses, setExpandedAddresses] = useState<string[]>([]);
   const [assetFilter, setAssetFilter] = useState("all");
   const [assetQuery, setAssetQuery] = useState("");
+  const [hydrating, setHydrating] = useState(false);
+  const [hydrationFailed, setHydrationFailed] = useState(false);
+  const [assetPage, setAssetPage] = useState(0);
+  const [assetSort, setAssetSort] = useState("value");
+  const [showUnpriced, setShowUnpriced] = useState(false);
+  useEffect(() => setAssetPage(0), [assetQuery, assetFilter, assetSort, showUnpriced, scan?.address, scan?.assets.length]);
 
   const controller = useRef<AbortController | null>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -249,7 +256,7 @@ export function Atlas() {
     return () => { window.removeEventListener("popstate", restore); controller.current?.abort(); };
   }, []);
 
-  async function investigate(address: string, fromLink = false) {
+  async function investigate(address: string, fromLink = false, fresh = false) {
     if (busy && !fromLink) return;
     address = address.trim();
     setInput(address);
@@ -266,29 +273,42 @@ export function Atlas() {
     const abort = new AbortController();
     controller.current = abort;
     setLoading(true);
+    setHydrationFailed(false);
     setError("");
     try {
+      let previewShown = false;
       if (detectChain(address) === "solana") {
-        const preview = await request<Scan>("/api/scan?stage=balance&address=" + encodeURIComponent(address), abort.signal);
-        if (abort.signal.aborted) return;
-        if (!fromLink) setAddressLink(preview.address);
-        openScan(preview);
-        setPaused(true);
-        setLoading(false);
+        setHydrating(true);
+        try {
+          const preview = await request<Scan>("/api/scan?stage=balance&address=" + encodeURIComponent(address), abort.signal);
+          if (abort.signal.aborted) return;
+          if (!fromLink) setAddressLink(preview.address);
+          openScan(preview);
+          previewShown = true;
+          setPaused(true);
+          setLoading(false);
+        } catch {
+          if (abort.signal.aborted) return;
+        }
       }
       const result = await request<Scan>(
-        "/api/scan?address=" + encodeURIComponent(address),
+        "/api/scan?address=" + encodeURIComponent(address) + (fresh ? "&refresh=1" : ""),
         abort.signal,
       );
       if (abort.signal.aborted) return;
       if (!fromLink) setAddressLink(result.address);
-      openScan(result);
+      if (previewShown) {
+        setScan(advanceAccount(result));
+        setPaused(false);
+      } else openScan(result);
+      setHydrating(false);
     } catch (cause) {
       if (!abort.signal.aborted) {
+        setHydrationFailed(detectChain(address) === "solana");
         setError(cause instanceof Error ? cause.message : "Scan failed.");
       }
     } finally {
-      if (!abort.signal.aborted) setLoading(false);
+      if (!abort.signal.aborted) { setLoading(false); setHydrating(false); }
     }
   }
 
@@ -479,6 +499,8 @@ export function Atlas() {
     setAddressLink("");
     controller.current?.abort();
     setLoading(false);
+    setHydrating(false);
+    setHydrationFailed(false);
     window.scrollTo(0, 0);
     setScan(null);
     setSelected("");
@@ -489,6 +511,7 @@ export function Atlas() {
   }
 
   function toggleSave() {
+    if (scan && isSaved) { removeSaved(scan.address); return; }
     if (!scan || scan.mode !== "live") {
       setNotice("Scan a live wallet to save its address.");
       return;
@@ -516,6 +539,9 @@ export function Atlas() {
     const next = saved.filter((item) => item.address !== address);
     try {
       localStorage.setItem("mochioosi:saved", JSON.stringify(next));
+      const snapshots = JSON.parse(localStorage.getItem("mochioosi:pulse") || "{}");
+      delete snapshots[address];
+      localStorage.setItem("mochioosi:pulse", JSON.stringify(snapshots));
       setSaved(next);
     } catch {
       setNotice("This browser could not update saved addresses.");
@@ -563,14 +589,15 @@ export function Atlas() {
     const q = assetQuery.trim().toLowerCase();
     return (scan?.assets ?? []).filter((item) => {
       if (assetFilter !== "all" && item.kind !== assetFilter) return false;
+      if (!showUnpriced && item.value === null && item.kind !== "native" && item.exclusion !== "burn") return false;
       if (!q) return true;
       return (
         item.symbol.toLowerCase().includes(q) ||
         item.name.toLowerCase().includes(q) ||
         item.mint.toLowerCase().includes(q)
       );
-    });
-  }, [scan, assetFilter, assetQuery]);
+    }).sort((a, b) => assetSort === "balance" ? b.balance - a.balance : (b.value ?? -1) - (a.value ?? -1));
+  }, [scan, assetFilter, assetQuery, showUnpriced, assetSort]);
 
   const topCounterparties = useMemo(
     () =>
@@ -650,7 +677,7 @@ export function Atlas() {
   const detectedChain = detectChain(input);
   const chainInfo = CHAINS[scan?.chain ?? detectedChain ?? "solana"];
 
-  const canRecover = scan?.mode === "live" && scan.chain !== "bitcoin";
+  const canRecover = scan?.mode === "live" && scan.chain !== "bitcoin" && (scan.chain !== "solana" || scan.accountKind === "wallet");
   async function paste() {
     addressField.current?.focus();
     try {
@@ -725,7 +752,7 @@ export function Atlas() {
         </button>
       </header>
       <main className="workspace-canvas">
-        <Pulse scan={scan} wallets={saved} open={(address) => void investigate(address)} />
+        <Pulse scan={scan} wallets={saved} remove={removeSaved} open={(address) => void investigate(address, false, true)} />
         {loading && detectedChain && (
           <section className="scan-scene">
             <Fox mood="loading" large />
@@ -738,7 +765,7 @@ export function Atlas() {
                   <i>.</i>
                 </span>
               </h1>
-              <p>Checking balances and wallet activity</p>
+              <div className="scan-progress"><span>Balance · checking</span><span>Tokens · checking</span><span>History · checking</span></div>
               <div className="scan-target">
                 <Coin chain={detectedChain} />
                 <span className="mono">{short(input.trim(), 8)}</span>
@@ -926,47 +953,25 @@ export function Atlas() {
               </div>
             </header>
 
+            {scan.chain === "solana" && scan.accountKind !== "wallet" && (
+              <p className="account-kind" role="status">{accountLabel(scan.accountKind ?? "unknown")}</p>
+            )}
+            {scan.chain === "solana" && <div className="scan-progress" role="status">
+              <span>Balance ✓</span><span>Tokens · {hydrationFailed ? "retry needed" : hydrating ? "loading…" : scan.warnings.some(w => w.includes("Token") && w.includes("could not")) ? "partial" : "checked"}</span>
+              <span>History · {hydrationFailed ? "retry needed" : hydrating ? "loading…" : historyError ? "retry needed" : scan.oldestReached ? "checked" : paused ? "paused" : "loading older"}</span>
+            </div>}
+            {hydrationFailed && <button className="secondary-button" onClick={() => void investigate(scan.address, false, true)}>Retry full scan</button>}
             <section className="history-progress">
               <div role="status">
-                <strong>
-                  {historyError ? (
-                    <Fox mood="error" />
-                  ) : scan.oldestReached ? (
-                    <Fox
-                      mood={
-                        historyState === "Partial history" ? "idle" : "success"
-                      }
-                    />
-                  ) : (
-                    !paused && !busy && <Fox mood="loading" />
-                  )}
-                  {historyState}
-                </strong>
-                <span>
-                  {inspected.toLocaleString()}{" "}
-                  {inspected === 1 ? "transaction" : "transactions"}
-                  {oldest ? " · Oldest found " + historyDate(oldest) : ""}
-                  {scan.historyAccount
-                    ? " · Checking token accounts (" +
-                      ((scan.tokenAccounts?.length ?? 0) + 1) +
-                      " left)"
-                    : ""}
-                </span>
-                {missing > 0 && (
-                  <span>
-                    Details unavailable for {missing}{" "}
-                    {missing === 1 ? "transaction" : "transactions"}
-                  </span>
-                )}
-                {mismatch && (
-                  <span>
-                    Confirmed count differs from the Bitcoin index. Rescan to
-                    check again.
-                  </span>
-                )}
-                {historyError && <span>{historyError}</span>}
+                <strong>{inspected.toLocaleString()} transactions loaded</strong>
+                <details><summary>View details</summary>
+                  <p>{historyState}{oldest ? " · Oldest found " + historyDate(oldest) : ""}</p>
+                  {missing > 0 && <p>Details unavailable for {missing} transactions.</p>}
+                  {mismatch && <p>Confirmed count differs from the Bitcoin index. Refresh to check again.</p>}
+                  {historyError && <p role="alert">{historyError}</p>}
+                </details>
               </div>
-              {!scan.oldestReached && (
+              {!scan.oldestReached && !hydrating && (
                 <button
                   className="secondary-button"
                   onClick={() => {
@@ -1000,21 +1005,21 @@ export function Atlas() {
               <div className="overview-view">
                 <section className="kpi-strip" aria-label="Scan summary">
                   <div className="kpi-box">
-                    <span className="kpi-label">Quoted market value</span>
+                    <span className="kpi-label" title="USD estimates for quoted assets only. Excludes NFTs, unpriced assets, burn-address holdings and values beyond reported liquidity.">Estimated value ⓘ</span>
                     <strong className="mono">
-                      {pricedCount ? usd(quoted) : "Unpriced"}
+                      {scan.assets.some(a => a.exclusion === "burn") ? "Not spendable" : pricedCount ? usd(quoted) : "Unpriced"}
                     </strong>
                     <span className="kpi-sub">
                       {pricedCount} of {scan.assets.length} assets priced
                     </span>
                   </div>
                   <div className="kpi-box">
-                    <span className="kpi-label">Connections shown</span>
+                    <span className="kpi-label">Connected addresses</span>
                     <strong className="mono">{candidates}</strong>
                     <span className="kpi-sub">
                       {expandedAddresses.length
                         ? `${expandedAddresses.length} expanded`
-                        : "Direct connections"}
+                        : "In loaded transactions"}
                     </span>
                   </div>
                   <div className="kpi-box">
@@ -1060,7 +1065,7 @@ export function Atlas() {
                             </div>
                             <div className="mini-row-right">
                               <strong className="mono">
-                                {usd(asset.value)}
+                                {asset.exclusion === "burn" ? "Not spendable" : asset.exclusion ? "Excluded" : usd(asset.value)}
                               </strong>
                               <span className="mono">
                                 {quantity(asset.balance)} {asset.symbol}
@@ -1615,6 +1620,10 @@ export function Atlas() {
                     </p>
                   </div>
                   <div className="assets-controls">
+                    <label><input type="checkbox" checked={showUnpriced} onChange={e => setShowUnpriced(e.target.checked)} /> Include unpriced / unverified</label>
+                    <select aria-label="Sort assets" value={assetSort} onChange={e => setAssetSort(e.target.value)}>
+                      <option value="value">Highest value</option><option value="balance">Highest balance</option>
+                    </select>
                     <div className="inline-search">
                       <Search size={13} />
                       <input
@@ -1676,7 +1685,7 @@ export function Atlas() {
                       </tr>
                     </thead>
                     <tbody>
-                      {filteredAssets.map((asset) => (
+                      {filteredAssets.slice(assetPage * 25, (assetPage + 1) * 25).map((asset) => (
                         <tr key={asset.kind + ":" + asset.mint}>
                           <td>
                             <div className="asset-name">
@@ -1708,18 +1717,23 @@ export function Atlas() {
                             {asset.kind === "token" && !asset.price && <small className="quote-note">Unverified market</small>}
                           </td>
                           <td className="value-cell mono" data-caption="Value">
-                            {usd(asset.value)}
+                            {asset.exclusion === "burn" ? "Not spendable" : asset.exclusion ? "Excluded" : usd(asset.value)}
                           </td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
                 </div>
+                {filteredAssets.length > 25 && <div className="asset-pagination">
+                  <button className="secondary-button" disabled={assetPage === 0} onClick={() => setAssetPage(p => p - 1)}>Previous</button>
+                  <span>Page {assetPage + 1} of {Math.ceil(filteredAssets.length / 25)} · {filteredAssets.length} assets</span>
+                  <button className="secondary-button" disabled={(assetPage + 1) * 25 >= filteredAssets.length} onClick={() => setAssetPage(p => p + 1)}>Next</button>
+                </div>}
                 {!filteredAssets.length && (
                   <p className="empty-message">
                     {assetFilter === "nft"
                       ? "No matching NFT balances in the main asset table."
-                      : "No matching balances in the main asset table."}
+                      : "No matching priced assets. Include unpriced / unverified to see more."}
                   </p>
                 )}
               </section>
@@ -1780,7 +1794,7 @@ export function Atlas() {
               </section>
             )}
 
-            {(tab === "recover" ||
+            {canRecover && (tab === "recover" ||
               (openedRecovery && scan.chain === "ethereum")) && (
               <div hidden={tab !== "recover"}>
                 <RecoverPanel

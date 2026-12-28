@@ -15,6 +15,7 @@ export async function GET(request: Request) {
   if (!chain)
     return NextResponse.json({ error: addressError() }, { status: 400 });
   const address = normalizeAddress(raw, chain);
+  const fresh = new URL(request.url).searchParams.get("refresh") === "1";
   const release = await admit(request);
   if (!release)
     return NextResponse.json(
@@ -28,8 +29,8 @@ export async function GET(request: Request) {
     // Leave time for partial history, snapshot storage and serialization before the host deadline.
     const scan =
       chain === "solana"
-        ? await withRpcBudget(() => scanWallet(address), 38_000)
-        : await scanWallet(address);
+        ? await withRpcBudget(() => scanWallet(address, fresh), 38_000)
+        : await scanWallet(address, fresh);
     return NextResponse.json(scan, {
       headers: { "Cache-Control": "no-store" },
     });

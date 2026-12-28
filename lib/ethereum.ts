@@ -4,7 +4,7 @@ import { CHAINS } from "./chains";
 import { rememberAllowedHost, safeFetch } from "./http";
 import { nativePrices, tokenPrices } from "./prices";
 import { buildNetwork } from "./intelligence";
-import { cached, saveScan } from "./storage";
+import { cached, saveScan, scanResult } from "./storage";
 import { withRpcBudget } from "./budget";
 import { ProviderError } from "./rpc";
 import type { Activity, Asset, HistoryPage, Scan } from "./types";
@@ -238,8 +238,8 @@ export async function ethereumHistory(
   );
 }
 
-export async function scanEthereum(address: string): Promise<Scan> {
-  return cached("scan:ethereum-v2:" + address, 45, () =>
+export async function scanEthereum(address: string, fresh = false): Promise<Scan> {
+  return scanResult(fresh, "scan:ethereum-v3:" + address, 45, () =>
     withRpcBudget(async () => {
       const warnings: string[] = [];
       const [info, history, quotes, wei] = await Promise.all([
@@ -327,13 +327,14 @@ export async function scanEthereum(address: string): Promise<Scan> {
           asset.quoteCheckedAt = quote.checkedAt;
           asset.price = quote.price;
           asset.value = liquidValue(asset.balance, quote.price, quote.liquidityUsd);
+          if (asset.value === null) asset.exclusion = "liquidity";
           asset.name = quote.name;
           asset.symbol = quote.symbol;
         }
       }
       if (["0x0000000000000000000000000000000000000000", "0x000000000000000000000000000000000000dead"].includes(address.toLowerCase())) {
         warnings.push("Known burn address. Holdings are not available to spend; portfolio values are excluded.");
-        for (const asset of assets) asset.value = null;
+        for (const asset of assets) { asset.value = null; asset.exclusion = "burn"; }
       }
       if (assets.some((asset) => asset.kind !== "nft" && asset.price === null))
         warnings.push(

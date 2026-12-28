@@ -72,3 +72,7 @@ export async function saveScan(scan: Scan) {
     [scan.address, scan.scannedAt, JSON.stringify(scan)],
   );
 }
+
+export function scanResult<T>(fresh: boolean, key: string, ttl: number, create: () => Promise<T>, cacheWhen: (value: T) => boolean = () => true) {
+  return fresh ? create() : cached(key, ttl, create, cacheWhen);
+}

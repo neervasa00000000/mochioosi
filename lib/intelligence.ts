@@ -6,7 +6,7 @@ import type {
   WalletNode,
 } from "./types";
 
-export const SOL = "So11111111111111111111111111111111111111112";
+export const SOL = "SOL";
 export const SYSTEM = "11111111111111111111111111111111";
 export const DUST_SOL = 0.00001;
 
@@ -129,7 +129,7 @@ export function parseTransaction(
             destination: destination.owner,
             mint,
             amount,
-            symbol: mint.slice(0, 4) + "…" + mint.slice(-4),
+            symbol: mint === "So11111111111111111111111111111111111111112" ? "WSOL" : mint.slice(0, 4) + "…" + mint.slice(-4),
           });
         }
       }
