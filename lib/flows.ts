@@ -11,7 +11,7 @@ export type Point = { x: number; y: number };
 export function legsFor(address: string, activities: Activity[]) {
   const legs: Leg[] = [];
   for (const tx of activities) {
-    if (tx.status !== "success") continue;
+    if (tx.status !== "success" || tx.confirmed === false) continue;
     const counts = new Map<string, number>();
     for (const t of tx.transfers) {
       if (

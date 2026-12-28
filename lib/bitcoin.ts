@@ -24,7 +24,7 @@ type BtcAddress = {
 type BtcTx = {
   txid: string;
   status: { confirmed: boolean; block_height?: number; block_time?: number };
-  vin: { prevout?: { scriptpubkey_address?: string; value?: number } | null }[];
+  vin: { txid?: string; vout?: number; prevout?: { scriptpubkey_address?: string; value?: number } | null }[];
   vout: { scriptpubkey_address?: string; value: number }[];
 };
 
@@ -69,7 +69,7 @@ function parseTx(tx: BtcTx, wallet: string): Activity {
     inputAddresses.length !== tx.vin.length ||
     new Set(inputAddresses).size !== 1;
   if (!ambiguous && walletSpent) {
-    for (const output of tx.vout) {
+    for (const [index, output] of tx.vout.entries()) {
       if (
         !output.scriptpubkey_address ||
         output.scriptpubkey_address === wallet
@@ -78,6 +78,7 @@ function parseTx(tx: BtcTx, wallet: string): Activity {
       const amount = output.value / 1e8;
       if (amount > 0)
         transfers.push({
+          outpoints: [tx.txid + ":" + index],
           source: wallet,
           destination: output.scriptpubkey_address,
           mint: "BTC",
@@ -92,6 +93,7 @@ function parseTx(tx: BtcTx, wallet: string): Activity {
     const source = inputAddresses.find((address) => address !== wallet);
     if (source && received > 0)
       transfers.push({
+        outpoints: tx.vout.flatMap((o, i) => o.scriptpubkey_address === wallet ? [tx.txid + ":" + i] : []),
         source,
         destination: wallet,
         mint: "BTC",
@@ -100,6 +102,8 @@ function parseTx(tx: BtcTx, wallet: string): Activity {
       });
   }
   return {
+    spentOutpoints: tx.vin.flatMap(i => i.txid && Number.isInteger(i.vout) ? [i.txid + ":" + i.vout] : []),
+    confirmed: tx.status.confirmed,
     signature: tx.txid,
     timestamp: tx.status.block_time ?? null,
     slot: tx.status.block_height ?? 0,
@@ -107,7 +111,7 @@ function parseTx(tx: BtcTx, wallet: string): Activity {
     kind: transfers.length ? "transfer" : "activity",
     description: transfers.length
       ? transfers.length +
-        (transfers.length === 1 ? " BTC transfer" : " BTC transfers")
+        (transfers.length === 1 ? " transfer of BTC" : " transfers of BTC")
       : ambiguous
         ? "Bitcoin transaction with multiple or unknown input addresses"
         : "Bitcoin transaction",

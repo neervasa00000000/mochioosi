@@ -1,4 +1,5 @@
 import "server-only";
+import { PublicKey } from "@solana/web3.js";
 import { detectChain, normalizeAddress } from "./address";
 import { rpc } from "./rpc";
 import { withRpcBudget } from "./budget";
@@ -180,6 +181,15 @@ export async function recoverFor(address: string): Promise<RecoverReport> {
           reclaimableSol: 0,
           warnings,
         };
+      }
+      const account = await rpc<{ value: { owner: string; executable: boolean; data: [string, string] } | null }>(
+        "getAccountInfo", [normalized, { encoding: "base64", commitment: "confirmed" }],
+      );
+      if (!PublicKey.isOnCurve(new PublicKey(normalized).toBytes()) || !account.value || account.value.executable ||
+          account.value.owner !== "11111111111111111111111111111111" ||
+          account.value.data[0] !== "") {
+        return { address: normalized, chain, items: [], reclaimableSol: 0,
+          warnings: ["Recovery is available for standard personal wallet accounts. This address is an unsupported account type."] };
       }
       const [spl, token2022, stakes, pumps] = await Promise.all([
         tokenAccounts(normalized, TOKEN_PROGRAM).catch(() => {

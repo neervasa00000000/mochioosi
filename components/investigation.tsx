@@ -32,6 +32,7 @@ import {
 } from "@/lib/flows";
 import {
   outgoingAfter,
+  spendsOutput,
   seedTransfer,
   terminalAddress,
   terminalLabel,
@@ -361,6 +362,7 @@ export function Investigation({
         last.time,
       ).find(
         (l) =>
+          (scan.chain !== "bitcoin" || spendsOutput(last, l, page?.activities ?? [])) &&
           l.amount > 0 &&
           l.symbol.split(" #")[1] === last.symbol.split(" #")[1] &&
           !path.some((p) => p.signature === l.signature) &&
@@ -1155,7 +1157,7 @@ export function Investigation({
           ? "Solana lookups can include one page each for up to six token accounts. "
           : ""}
         {tracing
-          ? "Each hop uses the earliest later transfer of that asset found in the records checked. Each step loads up to three more address pages. "
+          ? (scan.chain === "bitcoin" ? "Evidence: output spend confirmed by matching transaction outpoints. Outputs in a spending transaction can include change. " : "Evidence: possible path based on asset and time. Each hop uses the earliest later transfer found. ") + "Each step checks up to three more address pages. "
           : ""}
         A path does not prove ownership or that the same funds moved onward.
       </p>

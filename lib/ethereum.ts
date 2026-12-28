@@ -1,4 +1,5 @@
 import "server-only";
+import { liquidValue } from "./valuation";
 import { CHAINS } from "./chains";
 import { rememberAllowedHost, safeFetch } from "./http";
 import { nativePrices, tokenPrices } from "./prices";
@@ -296,10 +297,7 @@ export async function scanEthereum(address: string): Promise<Scan> {
               raw: rawBalance || String(row.balance ?? 0),
             };
         if (!(parsed.amount > 0)) continue;
-        const tokenPrice =
-          row.tokenInfo?.price && typeof row.tokenInfo.price.rate === "number"
-            ? row.tokenInfo.price.rate
-            : null;
+        const tokenPrice = null;
         assets.push({
           mint,
           symbol: row.tokenInfo?.symbol || mint.slice(0, 6),
@@ -324,11 +322,18 @@ export async function scanEthereum(address: string): Promise<Scan> {
         for (const asset of assets) {
           const quote = quotesByMint.get(asset.mint);
           if (!quote) continue;
+          asset.priceConfidence = "market";
+          asset.liquidityUsd = quote.liquidityUsd;
+          asset.quoteCheckedAt = quote.checkedAt;
           asset.price = quote.price;
-          asset.value = asset.balance * quote.price;
+          asset.value = liquidValue(asset.balance, quote.price, quote.liquidityUsd);
           asset.name = quote.name;
           asset.symbol = quote.symbol;
         }
+      }
+      if (["0x0000000000000000000000000000000000000000", "0x000000000000000000000000000000000000dead"].includes(address.toLowerCase())) {
+        warnings.push("Known burn address. Holdings are not available to spend; portfolio values are excluded.");
+        for (const asset of assets) asset.value = null;
       }
       if (assets.some((asset) => asset.kind !== "nft" && asset.price === null))
         warnings.push(

@@ -36,7 +36,7 @@ export async function nativePrices() {
 export async function tokenPrices(chain: "solana" | "ethereum", mints: string[]) {
   const result = new Map<
     string,
-    { price: number; name: string; symbol: string }
+    { price: number; name: string; symbol: string; liquidityUsd: number; checkedAt: string }
   >();
   const unique = [...new Set(mints)].slice(0, 60);
   for (let index = 0; index < unique.length; index += 30) {
@@ -60,11 +60,14 @@ export async function tokenPrices(chain: "solana" | "ethereum", mints: string[])
         if (
           group.includes(address) &&
           !result.has(address) &&
+          (pair.liquidity?.usd ?? 0) >= 10000 &&
           price > 0 &&
           Number.isFinite(price)
         ) {
           result.set(address, {
             price,
+            liquidityUsd: pair.liquidity!.usd!,
+            checkedAt: new Date().toISOString(),
             name: pair.baseToken.name,
             symbol: pair.baseToken.symbol,
           });

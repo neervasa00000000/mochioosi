@@ -2582,3 +2582,14 @@ html { scrollbar-gutter: stable; }
 }
 .wallet-download-options button { display: block; width: 100%; padding: 12px; text-align: left; border-radius: 4px; }
 .wallet-download-options button:hover { background: var(--paper-subtle); }
+
+.pulse { order: 2; text-align: left; margin-top: 32px; }
+.pulse h2 { font-size: 24px; }
+.pulse p,.pulse small { color: var(--muted); font-size: 12px; }
+.pulse li { display: flex; align-items: center; gap: 16px; padding: 16px 0; border-bottom: 1px solid var(--line); }
+.pulse li > button:first-child { flex: 1; text-align: left; min-width: 0; }
+.pulse small { display: block; overflow-wrap: anywhere; }
+.pulse li > button:last-child { color: var(--accent); }
+@media(max-width:600px) { .pulse li { flex-wrap: wrap; } .pulse li > div { flex-basis: 100%; order: 3; } }
+
+.quote-note { display: block; color: var(--muted); font-size: 11px; font-family: var(--font-sans), sans-serif; }

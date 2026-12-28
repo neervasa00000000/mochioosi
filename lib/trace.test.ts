@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { legsFor } from "./flows";
 import {
   outgoingAfter,
+  spendsOutput,
   seedTransfer,
   terminalAddress,
   terminalLabel,
@@ -62,4 +63,17 @@ test("an unknown time or same timestamp cannot establish a later hop", () => {
   ]);
   assert.deepEqual(outgoingAfter(legs, "b", "ETH", 100), []);
   assert.deepEqual(outgoingAfter(legs, "b", "ETH", null), []);
+});
+
+test("burn addresses terminate tracing and unconfirmed transfers do not enter flows", () => {
+  assert.equal(terminalAddress("ethereum", "0x000000000000000000000000000000000000dEaD"), true);
+  assert.deepEqual(legsFor("wallet", [{ ...tx, confirmed: false }]), []);
+});
+
+test("Bitcoin hops require a matching output, not just the same asset", () => {
+  const prior = { id: "a", signature: "a", time: 1, source: "A", destination: "B", mint: "BTC", amount: 1, symbol: "BTC", outpoints: ["a:0"] };
+  const next = { ...prior, id: "b", signature: "b", source: "B", destination: "C", time: 2 };
+  assert.equal(spendsOutput(prior, next, [{ ...tx, signature: "b", spentOutpoints: ["a:0"] }]), true);
+  assert.equal(spendsOutput(prior, next, [{ ...tx, signature: "b", spentOutpoints: ["a:1"] }]), false);
+  assert.equal(spendsOutput({ ...prior, outpoints: undefined }, next, []), false);
 });

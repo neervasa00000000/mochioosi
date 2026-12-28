@@ -8,10 +8,14 @@ export type Asset = {
   price: number | null;
   value: number | null;
   image?: string;
+  quoteCheckedAt?: string;
+  liquidityUsd?: number;
+  priceConfidence?: "market" | "unverified";
   kind: "native" | "token" | "nft";
 };
 
 export type Transfer = {
+  outpoints?: string[];
   source: string;
   destination: string;
   mint: string;
@@ -20,6 +24,8 @@ export type Transfer = {
 };
 
 export type Activity = {
+  confirmed?: boolean;
+  spentOutpoints?: string[];
   signature: string;
   timestamp: number | null;
   slot: number;

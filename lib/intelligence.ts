@@ -240,7 +240,7 @@ export function buildNetwork(
     edgeMap.set(id, edge);
   }
   for (const tx of activities) {
-    if (tx.status !== "success") continue;
+    if (tx.status !== "success" || tx.confirmed === false) continue;
     for (const transfer of tx.transfers) {
       const outgoing = transfer.source === address;
       const incoming = transfer.destination === address;

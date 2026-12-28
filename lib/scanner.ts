@@ -1,4 +1,5 @@
 import "server-only";
+import { liquidValue } from "./valuation";
 import { budgetAborted, waitForRetry } from "./budget";
 import {
   rpc,
@@ -150,7 +151,7 @@ async function assetsFor(address: string, warnings: string[]) {
     const { mint, tokenAmount } = account.account.data.parsed.info;
     const amount = Number(tokenAmount.uiAmountString);
     if (!(amount > 0)) continue;
-    const existing = result.find((asset) => asset.mint === mint);
+    const existing = result.find((asset) => asset.mint === mint && asset.kind !== "native");
     if (existing) {
       existing.rawBalance = (
         BigInt(existing.rawBalance) + BigInt(tokenAmount.amount)
@@ -161,8 +162,8 @@ async function assetsFor(address: string, warnings: string[]) {
     const metadata = dasResult.find((item) => item.id === mint);
     result.push({
       mint,
-      symbol: metadata?.content?.metadata?.symbol || mint.slice(0, 5),
-      name: metadata?.content?.metadata?.name || "Token " + mint.slice(0, 5),
+      symbol: mint === SOL ? "WSOL" : metadata?.content?.metadata?.symbol || mint.slice(0, 5),
+      name: mint === SOL ? "Wrapped SOL" : metadata?.content?.metadata?.name || "Token " + mint.slice(0, 5),
       balance: amount,
       rawBalance: tokenAmount.amount,
       decimals: tokenAmount.decimals,
@@ -193,15 +194,18 @@ async function assetsFor(address: string, warnings: string[]) {
   }
   const priceMap = await tokenPrices(
     "solana",
-    result.filter((asset) => asset.kind !== "nft").map((asset) => asset.mint),
+    result.filter((asset) => asset.kind !== "nft").map((asset) => asset.kind === "native" ? SOL : asset.mint),
   );
   for (const asset of result) {
-    if (asset.kind === "nft") continue;
+    if (asset.kind === "nft" || asset.kind === "native") continue;
     const quote = priceMap.get(asset.mint);
     if (!quote) continue;
+    asset.priceConfidence = "market";
+    asset.liquidityUsd = quote.liquidityUsd;
+    asset.quoteCheckedAt = quote.checkedAt;
     asset.price = quote.price;
-    asset.value = asset.balance * quote.price;
-    if (asset.kind !== "native") {
+    asset.value = liquidValue(asset.balance, quote.price, quote.liquidityUsd);
+    if (asset.mint !== SOL) {
       asset.name = quote.name;
       asset.symbol = quote.symbol;
     }
@@ -409,6 +413,18 @@ async function classify(addresses: string[], warnings: string[]) {
   return classifications;
 }
 
+export async function solanaBalancePreview(address: string): Promise<Scan> {
+  const native = await rpc<{ value: number }>("getBalance", [address, { commitment: "confirmed" }]);
+  return {
+    address, chain: "solana", nativeSymbol: "SOL", mode: "live", scannedAt: new Date().toISOString(),
+    provider: providerName(), assets: [{ mint: SOL, symbol: "SOL", name: "Solana", kind: "native",
+      balance: native.value / 1e9, rawBalance: String(native.value), decimals: 9, price: null, value: null }],
+    activities: [], nodes: [], edges: [], nextCursor: null, oldestReached: false,
+    warnings: ["Loading tokens, prices and transaction history."],
+    completeness: { assets: "Native SOL loaded. Token balances and quotes are loading.", history: "Loading", network: "Loading", classifications: "Loading" },
+  };
+}
+
 const pending = new Map<string, Promise<Scan>>();
 export async function scanWallet(address: string): Promise<Scan> {
   const chain = detectChain(address);
@@ -424,12 +440,7 @@ export async function scanWallet(address: string): Promise<Scan> {
     () =>
       withRpcBudget(async () => {
         const warnings: string[] = [];
-        const assetResult = await assetsFor(normalized, warnings);
-        let history: HistoryPage;
-        try {
-          history = await solanaHistory(normalized);
-        } catch {
-          history = {
+        const historyPromise = solanaHistory(normalized).catch((): HistoryPage => ({
             address: normalized,
             chain: "solana",
             activities: [],
@@ -438,8 +449,8 @@ export async function scanWallet(address: string): Promise<Scan> {
             warnings: [
               "Transaction history is unavailable. Wallet discovery is incomplete.",
             ],
-          };
-        }
+          }));
+        const [assetResult, history] = await Promise.all([assetsFor(normalized, warnings), historyPromise]);
         warnings.push(...history.warnings);
         const candidates = buildNetwork(normalized, history.activities);
         const roles = await classify(

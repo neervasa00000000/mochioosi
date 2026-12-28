@@ -39,6 +39,7 @@ import {
   historyDate,
 } from "@/lib/history";
 import { Coin, Fox } from "./marks";
+import { Pulse } from "./pulse";
 import { Holdings } from "./holdings";
 import { RecoverPanel } from "./recover";
 
@@ -267,6 +268,14 @@ export function Atlas() {
     setLoading(true);
     setError("");
     try {
+      if (detectChain(address) === "solana") {
+        const preview = await request<Scan>("/api/scan?stage=balance&address=" + encodeURIComponent(address), abort.signal);
+        if (abort.signal.aborted) return;
+        if (!fromLink) setAddressLink(preview.address);
+        openScan(preview);
+        setPaused(true);
+        setLoading(false);
+      }
       const result = await request<Scan>(
         "/api/scan?address=" + encodeURIComponent(address),
         abort.signal,
@@ -716,6 +725,7 @@ export function Atlas() {
         </button>
       </header>
       <main className="workspace-canvas">
+        <Pulse scan={scan} wallets={saved} open={(address) => void investigate(address)} />
         {loading && detectedChain && (
           <section className="scan-scene">
             <Fox mood="loading" large />
@@ -990,7 +1000,7 @@ export function Atlas() {
               <div className="overview-view">
                 <section className="kpi-strip" aria-label="Scan summary">
                   <div className="kpi-box">
-                    <span className="kpi-label">Estimated value</span>
+                    <span className="kpi-label">Quoted market value</span>
                     <strong className="mono">
                       {pricedCount ? usd(quoted) : "Unpriced"}
                     </strong>
@@ -999,7 +1009,7 @@ export function Atlas() {
                     </span>
                   </div>
                   <div className="kpi-box">
-                    <span className="kpi-label">Connections</span>
+                    <span className="kpi-label">Connections shown</span>
                     <strong className="mono">{candidates}</strong>
                     <span className="kpi-sub">
                       {expandedAddresses.length
@@ -1034,7 +1044,7 @@ export function Atlas() {
                       </div>
                       <div className="mini-list">
                         {scan.assets.slice(0, 5).map((asset) => (
-                          <div key={asset.mint} className="mini-row">
+                          <div key={asset.kind + ":" + asset.mint} className="mini-row">
                             <div className="asset-name">
                               <span className={"asset-avatar " + asset.kind}>
                                 {asset.kind === "native" ? (
@@ -1667,7 +1677,7 @@ export function Atlas() {
                     </thead>
                     <tbody>
                       {filteredAssets.map((asset) => (
-                        <tr key={asset.mint}>
+                        <tr key={asset.kind + ":" + asset.mint}>
                           <td>
                             <div className="asset-name">
                               <span className={"asset-avatar " + asset.kind}>
@@ -1694,6 +1704,8 @@ export function Atlas() {
                           </td>
                           <td className="mono" data-caption="Price">
                             {usd(asset.price)}
+                            {asset.quoteCheckedAt && <small className="quote-note">Quoted {new Date(asset.quoteCheckedAt).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"})}</small>}
+                            {asset.kind === "token" && !asset.price && <small className="quote-note">Unverified market</small>}
                           </td>
                           <td className="value-cell mono" data-caption="Value">
                             {usd(asset.value)}
@@ -1855,7 +1867,7 @@ export function Atlas() {
                 </ul>
               ) : (
                 <p className="rail-saved-empty">
-                  Scan an address and choose Save to keep it in this browser.
+                  Scan an address and choose Save wallet to keep it in this browser.
                 </p>
               )}
             </div>
@@ -1961,7 +1973,7 @@ function ActivityTable({
                             ? "Failed transaction"
                             : "Details unavailable"}
                       </strong>
-                      <span>{item.status}</span>
+                      <span>{item.confirmed === false ? "Unconfirmed" : item.confirmed === true ? "Confirmed" : item.status}</span>
                     </div>
                   </div>
                 </td>

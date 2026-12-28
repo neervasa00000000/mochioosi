@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { addressError, detectChain, normalizeAddress } from "@/lib/address";
-import { scanWallet } from "@/lib/scanner";
+import { scanWallet, solanaBalancePreview } from "@/lib/scanner";
 import { ProviderError, withRpcBudget } from "@/lib/rpc";
 import { admit } from "@/lib/limits";
 
@@ -22,6 +22,9 @@ export async function GET(request: Request) {
       { status: 429, headers: { "Retry-After": "10" } },
     );
   try {
+    if (chain === "solana" && new URL(request.url).searchParams.get("stage") === "balance") {
+      return NextResponse.json(await withRpcBudget(() => solanaBalancePreview(address), 10000), { headers: { "Cache-Control": "no-store" } });
+    }
     // Leave time for partial history, snapshot storage and serialization before the host deadline.
     const scan =
       chain === "solana"
