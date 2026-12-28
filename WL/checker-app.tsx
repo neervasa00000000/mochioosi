@@ -1,4 +1,5 @@
 "use client";
+import { ThemeToggle } from "@/components/theme";
 
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { Check, Clock, ShieldCheck, X } from "lucide-react";
@@ -140,6 +141,7 @@ export function CheckerApp() {
         <a className="saved-trigger" href="/">
           Wallet explorer
         </a>
+        <ThemeToggle />
       </header>
       <main className="wl-main">
         <h1>

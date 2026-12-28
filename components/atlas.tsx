@@ -1,4 +1,5 @@
 "use client";
+import { ThemeToggle } from "./theme";
 
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
@@ -754,6 +755,7 @@ export function Atlas() {
           <HelpCircle size={17} />
           <span>How it works</span>
         </button>
+        <ThemeToggle />
       </header>
       <main className="workspace-canvas">
         <Pulse scan={scan} wallets={saved} remove={removeSaved} open={(address) => void investigate(address, false, true)} />

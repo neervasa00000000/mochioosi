@@ -1,4 +1,5 @@
 "use client";
+import { useTheme } from "./theme";
 
 import { useEffect, useRef } from "react";
 import cytoscape, { type Core } from "cytoscape";
@@ -21,6 +22,7 @@ export function Network({
   showServices,
   onSelect,
 }: Props) {
+  const { theme } = useTheme();
   const container = useRef<HTMLDivElement>(null);
   const graph = useRef<Core | null>(null);
   const select = useRef(onSelect);
@@ -205,6 +207,33 @@ export function Network({
     if (node.length && node.data("role") !== "origin")
       node.connectedEdges().addClass("highlight");
   }, [selected, nodes, edges, showServices]);
+
+  useEffect(() => {
+    const core = graph.current;
+    if (!core) return;
+    const tokens = getComputedStyle(document.documentElement);
+    const color = (name: string) => tokens.getPropertyValue(name).trim();
+    core.style()
+      .selector("node").style({
+        color: color("--ink"),
+        "background-color": color("--paper-subtle"),
+        "text-background-color": color("--map-paper"),
+      })
+      .selector('node[role = "origin"]').style({
+        "background-color": "#D94E28", "border-color": color("--surface"), color: color("--ink"),
+      })
+      .selector('node[role = "service"]').style({
+        "background-color": color("--paper-subtle"),
+      })
+      .selector("edge").style({
+        color: color("--muted"),
+        "line-color": color("--muted"),
+        "target-arrow-color": color("--muted"),
+        "text-background-color": color("--map-paper"),
+      })
+      .selector("node:selected").style({ "border-color": color("--ink") })
+      .update();
+  }, [theme, nodes, edges, showServices]);
 
   function zoom(multiplier: number) {
     const core = graph.current;

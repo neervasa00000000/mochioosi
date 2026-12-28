@@ -1,4 +1,5 @@
 "use client";
+import { ThemeToggle } from "@/components/theme";
 
 import { FormEvent, useState } from "react";
 import { Fox } from "@/components/marks";
@@ -75,6 +76,7 @@ export function AdminApp() {
           <Fox brand mood="idle" />
           mochioosi
         </a>
+        <ThemeToggle />
       </header>
       <main className="wl-main">
         <h1>Allowlist admin</h1>

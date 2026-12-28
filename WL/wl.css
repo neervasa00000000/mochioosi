@@ -1,4 +1,5 @@
 .wl-shell {
+  --gutter: clamp(20px, 4vw, 80px);
   min-height: 100svh;
   background: var(--paper);
 }
@@ -25,11 +26,11 @@
   font-weight: 400;
   font-size: clamp(36px, 6vw, 64px);
   line-height: 1.05;
-  color: #20352f;
+  color: var(--ink);
 }
 
 .wl-main h1 em {
-  color: #ad401b;
+  color: var(--accent);
   font-style: italic;
 }
 
@@ -43,8 +44,8 @@
   display: grid;
   gap: 16px;
   padding: 18px;
-  border: 1px solid #9eaa9b;
-  background: #fffdfa;
+  border: 1px solid var(--line);
+  background: var(--surface);
   border-radius: 10px;
   box-shadow: 0 3px 0 #20352f15;
 }
@@ -61,7 +62,7 @@
   padding: 10px 12px;
   border: 1px solid var(--line);
   border-radius: 8px;
-  background: #fff;
+  background: var(--surface);
   color: var(--ink);
 }
 
@@ -90,7 +91,7 @@
   padding: 8px 14px;
   border: 1px solid var(--line);
   border-radius: 4px;
-  background: #fff;
+  background: var(--surface);
   font-weight: 600;
 }
 

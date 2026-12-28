@@ -77,7 +77,7 @@ export function FlowMap({
       svg.current!.getScreenCTM()!.inverse(),
     );
   }
-  const colors = { in: "#138465", out: "#d94e22", other: "#5765ac" };
+  const colors = { in: "var(--flow-in)", out: "var(--flow-out)", other: "var(--flow-other)" };
   const hovered = edges.find((e) => e.id === hover);
   const pairs = new Set(edges.map((e) => e.id));
   return (
@@ -242,7 +242,7 @@ export function FlowMap({
                   width={half * 2}
                   height={detailed ? 28 : 20}
                   rx="7"
-                  fill={active ? color : "white"}
+                  fill={active ? color : "var(--surface)"}
                   stroke={color}
                   strokeOpacity=".45"
                 />
@@ -252,7 +252,7 @@ export function FlowMap({
                   y={detailed ? 5 : 4}
                   fontSize={detailed ? 16 : 12}
                   fontWeight="600"
-                  fill={active ? "white" : color}
+                  fill={active ? "var(--on-flow)" : color}
                 >
                   {label}
                 </text>
@@ -284,7 +284,7 @@ export function FlowMap({
               {active && (
                 <circle
                   r={radius + 6}
-                  stroke="#24231e"
+                  stroke="var(--ink)"
                   strokeWidth="1.8"
                   fill="none"
                 />
@@ -320,7 +320,8 @@ export function FlowMap({
                 fontSize={extra.length ? 17 : 13}
                 fontWeight="600"
                 fontFamily="monospace"
-                stroke="#fcfbf8"
+                fill="var(--ink)"
+                stroke="var(--map-paper)"
                 strokeWidth="5"
                 paintOrder="stroke"
               >

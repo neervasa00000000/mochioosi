@@ -1,3 +1,5 @@
+import { cookies } from "next/headers";
+import { ThemeProvider } from "@/components/theme";
 import type { Metadata } from "next";
 import { IBM_Plex_Mono, Schibsted_Grotesk } from "next/font/google";
 import "./globals.css";
@@ -24,14 +26,15 @@ export const metadata: Metadata = {
     "Explore Solana, Bitcoin and Ethereum wallet assets, trace transfers and inspect connected addresses with transparent on-chain evidence.",
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
+  const theme = (await cookies()).get("mochioosi-theme")?.value === "dark" ? "dark" : "light";
   return (
-    <html lang="en" className={`${sans.variable} ${mono.variable}`}>
-      <body>{children}</body>
+    <html data-theme={theme} lang="en" className={`${sans.variable} ${mono.variable}`}>
+      <body><ThemeProvider initialTheme={theme}>{children}</ThemeProvider></body>
     </html>
   );
 }
