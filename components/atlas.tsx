@@ -886,21 +886,24 @@ export function Atlas() {
                   className="secondary-button"
                   onClick={async () => { try { await navigator.clipboard.writeText(window.location.href); setNotice("Wallet link copied."); } catch { setNotice("Copy the link from your browser’s address bar."); } }}
                 ><Copy size={14}/> Copy link</button>
-                <button type="button" className={"secondary-button" + (isSaved ? " active" : "")} onClick={toggleSave}
+                <button type="button" className={"secondary-button" + (isSaved ? " active" : "")} aria-pressed={isSaved} onClick={toggleSave}
                 >
                   <Bookmark size={14} />
-                  <span>{isSaved ? "Saved" : "Save"}</span>
+                  <span>{isSaved ? "Saved" : "Save wallet"}</span>
                 </button>
-                <button
-                  type="button"
-                  className="secondary-button"
-                  onClick={() => exportScan("json")}
-                >
-                  <Download size={14} />
-                  <span>Export JSON</span>
-                </button>
-                <button type="button" className="secondary-button" onClick={() => exportScan("csv")}><Download size={14}/> Activity CSV
-                </button>
+                <details className="wallet-download">
+                  <summary className="secondary-button"><Download size={14} /> Download</summary>
+                  <div className="wallet-download-options">
+                    <button type="button" onClick={(event) => {
+                      exportScan("csv");
+                      event.currentTarget.closest("details")?.removeAttribute("open");
+                    }}>Activity spreadsheet (.csv)</button>
+                    <button type="button" onClick={(event) => {
+                      exportScan("json");
+                      event.currentTarget.closest("details")?.removeAttribute("open");
+                    }}>Full scan data (.json)</button>
+                  </div>
+                </details>
                 <button
                   type="button"
                   className="secondary-button"
@@ -1007,7 +1010,7 @@ export function Atlas() {
                   <div className="kpi-box">
                     <span className="kpi-label">Transactions</span>
                     <strong className="mono">{inspected}</strong>
-                    <span className="kpi-sub">{historyState}</span>
+                    <span className="kpi-sub">In the loaded history</span>
                   </div>
                 </section>
 

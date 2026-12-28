@@ -527,12 +527,12 @@ export function Investigation({
             placeholder={"Add a " + chain.name + " address"}
             aria-label="Add wallet to investigation"
           />
-          <button disabled={!!loading} aria-label="Load address">
+          <button disabled={!!loading || !address.trim()} aria-label="Add address">
             <Plus size={17} />
           </button>
         </form>
         <button className="secondary-button" onClick={() => choose(root)}>
-          Starting wallet
+          Return to starting wallet
         </button>
         <button
           className="secondary-button"
@@ -542,7 +542,7 @@ export function Investigation({
           }}
         >
           <Network size={14} />
-          Connections
+          View connected addresses
         </button>
         <button
           className="inv-icon"
@@ -978,6 +978,9 @@ export function Investigation({
                   </option>
                 ))}
               </select>
+              <details className="inv-options">
+                <summary>Date, amount and sorting</summary>
+                <div className="inv-filters">
               <label>
                 From · UTC
                 <input
@@ -1035,6 +1038,8 @@ export function Investigation({
                     : "Include system program"}
                 </label>
               )}
+                </div>
+              </details>
               <button onClick={reset}>Reset filters</button>
             </div>
           )}
