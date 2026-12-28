@@ -105,6 +105,7 @@ export function Atlas() {
   const [assetFilter, setAssetFilter] = useState("all");
   const [assetQuery, setAssetQuery] = useState("");
   const [hydrating, setHydrating] = useState(false);
+  const [refreshingScan, setRefreshingScan] = useState(false);
   const [hydrationFailed, setHydrationFailed] = useState(false);
   const [assetPage, setAssetPage] = useState(0);
   const [assetSort, setAssetSort] = useState("value");
@@ -116,7 +117,7 @@ export function Atlas() {
   const pressedOutsideRef = useRef(false);
 
   const [acting, setActing] = useState(false);
-  const busy = loading || expanding || acting;
+  const busy = loading || expanding || acting || refreshingScan;
   function changeView(view: Tab) {
     if (view === "visual" || view === "trace") setMapOpened(true);
     if (view === "recover") setOpenedRecovery(true);
@@ -272,12 +273,14 @@ export function Atlas() {
     controller.current?.abort();
     const abort = new AbortController();
     controller.current = abort;
-    setLoading(true);
+    const refreshing = fresh && scan?.address === address;
+    setRefreshingScan(refreshing);
+    setLoading(!refreshing);
     setHydrationFailed(false);
     setError("");
     try {
       let previewShown = false;
-      if (detectChain(address) === "solana") {
+      if (detectChain(address) === "solana" && !refreshing) {
         setHydrating(true);
         try {
           const preview = await request<Scan>("/api/scan?stage=balance&address=" + encodeURIComponent(address), abort.signal);
@@ -297,7 +300,7 @@ export function Atlas() {
       );
       if (abort.signal.aborted) return;
       if (!fromLink) setAddressLink(result.address);
-      if (previewShown) {
+      if (previewShown || refreshing) {
         setScan(advanceAccount(result));
         setPaused(false);
       } else openScan(result);
@@ -308,7 +311,7 @@ export function Atlas() {
         setError(cause instanceof Error ? cause.message : "Scan failed.");
       }
     } finally {
-      if (!abort.signal.aborted) { setLoading(false); setHydrating(false); }
+      if (!abort.signal.aborted) { setLoading(false); setHydrating(false); setRefreshingScan(false); }
     }
   }
 
@@ -501,6 +504,7 @@ export function Atlas() {
     setLoading(false);
     setHydrating(false);
     setHydrationFailed(false);
+    setRefreshingScan(false);
     window.scrollTo(0, 0);
     setScan(null);
     setSelected("");
@@ -962,6 +966,9 @@ export function Atlas() {
             </div>}
             {hydrationFailed && <button className="secondary-button" onClick={() => void investigate(scan.address, false, true)}>Retry full scan</button>}
             <section className="history-progress">
+              <button type="button" className="secondary-button" disabled={busy || hydrating} onClick={() => void investigate(scan.address, false, true)}>
+                <RotateCcw size={14} /> {refreshingScan ? "Refreshing…" : "Refresh"}
+              </button>
               <div role="status">
                 <strong>{inspected.toLocaleString()} transactions loaded</strong>
                 <details><summary>View details</summary>

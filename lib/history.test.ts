@@ -10,6 +10,8 @@ import {
   indexedActivity,
   historyBatch,
   initialPositions,
+  positionsAtHead,
+  feeds,
 } from "./history";
 import type { HistoryPage, Scan } from "./types";
 const row = {
@@ -105,4 +107,11 @@ test("Solana visits every visible token account only after the preceding cursor 
 test("short Ethereum pages probe older blocks before announcing the end", () => {
   assert.deepEqual(blockPage([row], [100, 1]).next, [41, 1]);
   assert.equal(blockPage([], [41, 1]).next, null);
+});
+
+test("latest Ethereum pages are anchored to the current chain head", () => {
+  assert.deepEqual(positionsAtHead(undefined, 26728168), feeds.map(() => [26728168, 1]));
+  const cursor = Buffer.from(JSON.stringify(feeds.map(() => [26000000, 2]))).toString("base64url");
+  assert.deepEqual(positionsAtHead(cursor, 26728168), feeds.map(() => [26000000, 2]));
+  assert.throws(() => positionsAtHead(undefined, NaN));
 });

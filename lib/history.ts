@@ -36,6 +36,14 @@ export function decodePositions(cursor?: string): Positions {
   return decoded;
 }
 
+export function positionsAtHead(cursor: string | undefined, head: number): Positions {
+  const positions = decodePositions(cursor);
+  if (cursor && !/^\d+$/.test(cursor)) return positions;
+  if (!Number.isSafeInteger(head) || head < 0 || head > 99999999)
+    throw new Error("Invalid Ethereum head.");
+  return positions.map(() => [head, 1]);
+}
+
 export type IndexedRow = {
   blockNumber: string;
   timeStamp: string;

@@ -13,6 +13,7 @@ import {
   feeds,
   blockPage,
   decodePositions,
+  positionsAtHead,
   historyBatch,
   indexedActivity,
   combineActivity,
@@ -141,6 +142,20 @@ function parseAmount(raw: string | undefined, decimals: number) {
   return { amount, raw: value.toString() };
 }
 
+async function ethereumHead() {
+  const response = await safeFetch(rpcUrl(), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_blockNumber", params: [] }),
+    timeout: 10000,
+  });
+  if (!response.ok) throw new ProviderError("Could not verify the latest Ethereum block.");
+  const data = await response.json();
+  if (data.error || typeof data.result !== "string" || !/^0x[0-9a-f]+$/i.test(data.result))
+    throw new ProviderError("Could not verify the latest Ethereum block.");
+  return Number(BigInt(data.result));
+}
+
 async function feedPage(address: string, feed: Feed, pos: Position) {
   const [end, page] = pos;
   const query = new URLSearchParams({
@@ -191,13 +206,17 @@ async function feedPage(address: string, feed: Feed, pos: Position) {
 export async function ethereumHistory(
   address: string,
   before?: string,
+  fresh = false,
 ): Promise<HistoryPage> {
-  return cached(
-    "eth-history-v2:" + address + ":" + (before ?? "latest"),
+  return scanResult(
+    fresh,
+    "eth-history-v3:" + address + ":" + (before ?? "latest"),
     45,
     () =>
       withRpcBudget(async () => {
-        const positions = decodePositions(before);
+        const positions = !before || /^\d+$/.test(before)
+          ? positionsAtHead(before, await ethereumHead())
+          : decodePositions(before);
         const results = await Promise.allSettled(
           feeds.map((feed, i) =>
             positions[i] ? feedPage(address, feed, positions[i]!) : null,
@@ -239,14 +258,14 @@ export async function ethereumHistory(
 }
 
 export async function scanEthereum(address: string, fresh = false): Promise<Scan> {
-  return scanResult(fresh, "scan:ethereum-v3:" + address, 45, () =>
+  return scanResult(fresh, "scan:ethereum-v4:" + address, 45, () =>
     withRpcBudget(async () => {
       const warnings: string[] = [];
       const [info, history, quotes, wei] = await Promise.all([
         ethplorer<EthplorerInfo>("/getAddressInfo/" + address).catch(
           () => null,
         ),
-        ethereumHistory(address).catch((): HistoryPage => ({
+        ethereumHistory(address, undefined, fresh).catch((): HistoryPage => ({
           address,
           chain: "ethereum",
           activities: [],

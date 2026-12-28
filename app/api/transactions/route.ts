@@ -57,7 +57,7 @@ export async function GET(request: Request) {
     }
     return NextResponse.json(
       await withRpcBudget(
-        () => historyFor(address, cursor ?? undefined, account ?? undefined),
+        () => historyFor(address, cursor ?? undefined, account ?? undefined, params.get("refresh") === "1"),
         42000,
       ),
       {

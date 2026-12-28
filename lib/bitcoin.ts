@@ -123,8 +123,10 @@ function parseTx(tx: BtcTx, wallet: string): Activity {
 export async function bitcoinHistory(
   address: string,
   before?: string,
+  fresh = false,
 ): Promise<HistoryPage> {
-  return cached(
+  return scanResult(
+    fresh,
     "btc-history-v2:" + address + ":" + (before ?? "latest"),
     45,
     () =>
@@ -176,7 +178,7 @@ export async function scanBitcoin(address: string, fresh = false): Promise<Scan>
       const warnings: string[] = [];
       const [info, history, quotes] = await Promise.all([
         btcGet<BtcAddress>("/address/" + address),
-        bitcoinHistory(address),
+        bitcoinHistory(address, undefined, fresh),
         nativePrices(),
       ]);
       const sats =

@@ -297,20 +297,23 @@ export async function historyFor(
   address: string,
   before?: string,
   account?: string,
+  fresh = false,
 ): Promise<HistoryPage> {
   const chain = detectChain(address);
   const normalized = chain ? normalizeAddress(address, chain) : address;
-  if (chain === "bitcoin") return bitcoinHistory(normalized, before);
-  if (chain === "ethereum") return ethereumHistory(normalized, before);
-  return solanaHistory(normalized, before, account);
+  if (chain === "bitcoin") return bitcoinHistory(normalized, before, fresh);
+  if (chain === "ethereum") return ethereumHistory(normalized, before, fresh);
+  return solanaHistory(normalized, before, account, fresh);
 }
 
 async function solanaHistory(
   address: string,
   before?: string,
   account = address,
+  fresh = false,
 ): Promise<HistoryPage> {
-  return cached(
+  return scanResult(
+    fresh,
     "history-v3:" + address + ":" + (before ?? "latest") + ":" + account,
     45,
     () =>
@@ -453,7 +456,7 @@ export async function scanWallet(address: string, fresh = false): Promise<Scan> 
     () =>
       withRpcBudget(async () => {
         const warnings: string[] = [];
-        const historyPromise = solanaHistory(normalized).catch((): HistoryPage => ({
+        const historyPromise = solanaHistory(normalized, undefined, normalized, fresh).catch((): HistoryPage => ({
             address: normalized,
             chain: "solana",
             activities: [],
