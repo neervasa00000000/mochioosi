@@ -1,19 +1,18 @@
 import { cookies } from "next/headers";
 import { ThemeProvider } from "@/components/theme";
 import type { Metadata } from "next";
-import { IBM_Plex_Mono, DM_Sans, Instrument_Serif } from "next/font/google";
+import { IBM_Plex_Mono, Zen_Kaku_Gothic_New, Shippori_Mincho } from "next/font/google";
 import "./globals.css";
 
-const sans = DM_Sans({
+const sans = Zen_Kaku_Gothic_New({
   subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
+  weight: ["400", "500", "700"],
   variable: "--font-sans",
 });
 
-const display = Instrument_Serif({
+const display = Shippori_Mincho({
   subsets: ["latin"],
-  weight: "400",
-  style: ["normal", "italic"],
+  weight: ["500", "600", "700"],
   variable: "--font-display",
   display: "swap",
 });

@@ -554,6 +554,12 @@ export function Atlas() {
     }
   }
 
+  function renameSaved(address: string, label: string) {
+    const next = saved.map(wallet => wallet.address === address ? { ...wallet, label } : wallet);
+    localStorage.setItem("mochioosi:saved", JSON.stringify(next));
+    setSaved(next);
+  }
+
   async function copyAddress(address: string) {
     try {
       await navigator.clipboard.writeText(address);
@@ -759,7 +765,6 @@ export function Atlas() {
         <ThemeToggle />
       </header>
       <main className="workspace-canvas">
-        <Pulse scan={scan} wallets={saved} remove={removeSaved} open={(address) => void investigate(address, false, true)} />
         {loading && detectedChain && (
           <section className="scan-scene">
             <Fox mood="loading" large />
@@ -794,7 +799,7 @@ export function Atlas() {
         {!scan && !loading && (
           <section className="intro">
             <h1>Explore a <em>wallet.</em></h1>
-            <p>See balances, follow transfers, and understand wallet connections.</p>
+            <p>Balances, transfers, and wallet connections.</p>
             <form onSubmit={submit} className="address-panel">
               <div className="address-row">
                 <div className="lookup">
@@ -850,7 +855,7 @@ export function Atlas() {
                   disabled={busy}
                   className="primary-button scan-btn"
                 >
-                  Scan wallet <ArrowRight size={19} />
+                  Scan wallet <span className="pixel-arrow" aria-hidden="true" />
                 </button>
               </div>
               <div className="address-guide">
@@ -894,6 +899,7 @@ export function Atlas() {
           </div>
         )}
 
+        <Pulse scan={scan} wallets={saved} remove={removeSaved} manage={() => setDialog("saved")} rename={renameSaved} open={(address) => void investigate(address, false, true)} />
         {scan && (
           <div className="workspace-inner">
             {/* Sticky Wallet Identity Header */}
@@ -1872,7 +1878,7 @@ export function Atlas() {
                         onClick={() => {
                           setDialog(null);
                           reset();
-                          void investigate(item.address);
+                          void investigate(item.address, false, true);
                         }}
                       >
                         <Coin chain={detectChain(item.address)!} />
