@@ -1,4 +1,5 @@
 "use client";
+import { PixelLandscape } from "./pixel-landscape";
 import { ThemeToggle } from "./theme";
 
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
@@ -793,7 +794,7 @@ export function Atlas() {
         {!scan && !loading && (
           <section className="intro">
             <h1>Explore a <em>wallet.</em></h1>
-            <p>See balances, follow transfers and find connected addresses.</p>
+            <p>See balances, follow transfers, and understand wallet connections.</p>
             <form onSubmit={submit} className="address-panel">
               <div className="address-row">
                 <div className="lookup">
@@ -1818,6 +1819,7 @@ export function Atlas() {
           </div>
         )}
       </main>
+      {!scan && <PixelLandscape />}
 
 
       {notice && (

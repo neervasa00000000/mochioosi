@@ -1,13 +1,21 @@
 import { cookies } from "next/headers";
 import { ThemeProvider } from "@/components/theme";
 import type { Metadata } from "next";
-import { IBM_Plex_Mono, Schibsted_Grotesk } from "next/font/google";
+import { IBM_Plex_Mono, DM_Sans, Instrument_Serif } from "next/font/google";
 import "./globals.css";
 
-const sans = Schibsted_Grotesk({
+const sans = DM_Sans({
   subsets: ["latin"],
   weight: ["400", "500", "600", "700"],
   variable: "--font-sans",
+});
+
+const display = Instrument_Serif({
+  subsets: ["latin"],
+  weight: "400",
+  style: ["normal", "italic"],
+  variable: "--font-display",
+  display: "swap",
 });
 
 const mono = IBM_Plex_Mono({
@@ -33,7 +41,7 @@ export default async function RootLayout({
 }) {
   const theme = (await cookies()).get("mochioosi-theme")?.value === "dark" ? "dark" : "light";
   return (
-    <html data-theme={theme} lang="en" className={`${sans.variable} ${mono.variable}`}>
+    <html data-theme={theme} lang="en" className={`${sans.variable} ${mono.variable} ${display.variable}`}>
       <body><ThemeProvider initialTheme={theme}>{children}</ThemeProvider></body>
     </html>
   );

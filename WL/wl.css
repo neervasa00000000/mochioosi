@@ -22,7 +22,7 @@
 }
 
 .wl-main h1 {
-  font-family: "Iowan Old Style", "Palatino Linotype", "Times New Roman", serif;
+  font-family: var(--font-display), Georgia, serif;
   font-weight: 400;
   font-size: clamp(36px, 6vw, 64px);
   line-height: 1.05;
