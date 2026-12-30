@@ -45,7 +45,18 @@ export function Pulse({
         localStorage.getItem("mochioosi:pulse") || "{}",
       );
       if (parsed && typeof parsed === "object" && !Array.isArray(parsed))
-        setSnapshots(parsed);
+        setSnapshots(Object.fromEntries(Object.entries(parsed).filter(([, value]) =>
+          value !== null && typeof value === "object" && !Array.isArray(value)
+        ).map(([address, value]) => {
+          const item = value as Record<string, unknown>;
+          return [address, {
+            balance: typeof item.balance === "number" ? item.balance : undefined,
+            previous: typeof item.previous === "number" ? item.previous : undefined,
+            symbol: typeof item.symbol === "string" ? item.symbol : undefined,
+            checked: typeof item.checked === "string" ? item.checked : undefined,
+            label: typeof item.label === "string" ? item.label : undefined,
+          }];
+        })));
     } catch {
       // A completed scan can start a fresh history.
     }

@@ -1,4 +1,5 @@
 "use client";
+import { readJson } from "@/lib/client-request";
 import { PixelLandscape } from "./pixel-landscape";
 import { ThemeToggle } from "./theme";
 
@@ -198,23 +199,7 @@ export function Atlas() {
     }
   }, [dialog]);
 
-  async function request<T>(path: string, signal?: AbortSignal): Promise<T> {
-    const response = await fetch(path, { signal });
-    if (response.status === 504 || response.status === 408) {
-      throw new Error(
-        "The network took too long to respond. Please try again.",
-      );
-    }
-    const payload = await response.json().catch(() => {
-      throw new Error(
-        "The scanner is temporarily unavailable. Please try again.",
-      );
-    });
-    if (!response.ok) {
-      throw new Error(response.status === 429 ? "Too many requests. Wait a minute and try again." : "The data provider couldn’t complete this request. Try again shortly.");
-    }
-    return payload;
-  }
+  const request = readJson;
 
   function openScan(result: Scan) {
     visited.current.clear();
@@ -285,7 +270,7 @@ export function Atlas() {
       if (detectChain(address) === "solana" && !refreshing) {
         setHydrating(true);
         try {
-          const preview = await request<Scan>("/api/scan?stage=balance&address=" + encodeURIComponent(address), abort.signal);
+          const preview = await request<Scan>("/api/scan?stage=balance&address=" + encodeURIComponent(address), abort.signal, 7_000);
           if (abort.signal.aborted) return;
           if (!fromLink) setAddressLink(preview.address);
           openScan(preview);
@@ -789,6 +774,8 @@ export function Atlas() {
               onClick={() => {
                 controller.current?.abort();
                 setLoading(false);
+                setHydrating(false);
+                setRefreshingScan(false);
                 requestAnimationFrame(() => addressField.current?.focus());
               }}
             >
@@ -889,6 +876,7 @@ export function Atlas() {
           <div id="scan-error" className="canvas-banner error" role="alert">
             <Fox mood="error" />
             <span>{error}</span>
+            {validAddress(input.trim()) && <button type="button" disabled={busy || hydrating} onClick={() => void investigate(input, false, true)}>Retry scan</button>}
             <button
               type="button"
               onClick={() => setError("")}
