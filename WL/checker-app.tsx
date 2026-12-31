@@ -1,4 +1,9 @@
 "use client";
+import { useEthereumWallets } from "@/components/use-ethereum-wallets";
+import {
+  connectEthereumWallet,
+  walletConnectionError,
+} from "@/lib/ethereum-wallet";
 import { ThemeToggle } from "@/components/theme";
 
 import { FormEvent, useEffect, useRef, useState } from "react";
@@ -6,10 +11,6 @@ import { Check, Clock, ShieldCheck, X } from "lucide-react";
 import { Coin, Fox } from "@/components/marks";
 import type { PublicCheck } from "./types";
 import "./wl.css";
-
-type EthereumProvider = {
-  request: (args: { method: string; params?: unknown[] }) => Promise<unknown>;
-};
 
 function verdictClass(result: PublicCheck["result"]) {
   if (result === "FAIL" || result === "ERROR") return "fail";
@@ -41,6 +42,8 @@ export function CheckerApp() {
 
   const resultHeading = useRef<HTMLHeadingElement>(null);
   const [signing, setSigning] = useState(false);
+  const wallets = useEthereumWallets();
+  const [walletIndex, setWalletIndex] = useState(0);
   const postAuthor =
     /^https:\/\/(?:www\.)?(?:x|twitter)\.com\/([a-z0-9_]{1,15})\/status\/\d+(?:[/?#]|$)/i.exec(
       postLink.trim(),
@@ -51,14 +54,14 @@ export function CheckerApp() {
   }, [result]);
 
   async function proveOwnership() {
+    if (signing) return;
     setError("");
     const wallet = address.trim();
     if (!/^0x[0-9a-fA-F]{40}$/.test(wallet)) {
       setError("Enter the public Ethereum address before signing.");
       return;
     }
-    const ethereum = (window as Window & { ethereum?: EthereumProvider })
-      .ethereum;
+    const ethereum = wallets[walletIndex]?.provider;
     if (!ethereum) {
       setError(
         "No Ethereum wallet is installed. You can still apply with the public address only.",
@@ -67,10 +70,8 @@ export function CheckerApp() {
     }
     setSigning(true);
     try {
-      const accounts = (await ethereum.request({
-        method: "eth_requestAccounts",
-      })) as string[];
-      const connected = String(accounts[0] || "").toLowerCase();
+      const connection = await connectEthereumWallet(ethereum);
+      const connected = connection.address.toLowerCase();
       if (connected !== wallet.toLowerCase()) {
         setError(
           "The connected wallet does not match the pasted public address.",
@@ -81,14 +82,19 @@ export function CheckerApp() {
       const signature = String(
         await ethereum.request({
           method: "personal_sign",
-          params: [ownershipMessage(wallet, issuedAt), connected],
+          params: [
+            "0x" +
+              Array.from(
+                new TextEncoder().encode(ownershipMessage(wallet, issuedAt)),
+                (byte) => byte.toString(16).padStart(2, "0"),
+              ).join(""),
+            connected,
+          ],
         }),
       );
       setOwnership({ signature, issuedAt });
-    } catch {
-      setError(
-        "Signing was cancelled or unavailable. You can still submit your application.",
-      );
+    } catch (cause) {
+      setError(walletConnectionError(cause));
     } finally {
       setSigning(false);
     }
@@ -218,11 +224,29 @@ export function CheckerApp() {
                 Sign a message to confirm this address is yours. You can apply
                 without connecting a wallet.
               </p>
+              {wallets.length > 1 && (
+                <label>
+                  Wallet extension
+                  <select
+                    value={walletIndex}
+                    onChange={(event) =>
+                      setWalletIndex(Number(event.target.value))
+                    }
+                    disabled={signing}
+                  >
+                    {wallets.map((wallet, index) => (
+                      <option key={index} value={index}>
+                        {wallet.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               <button
                 className="wl-secondary"
                 type="button"
                 onClick={proveOwnership}
-                disabled={loading}
+                disabled={loading || signing}
               >
                 {signing ? "Waiting for wallet…" : "Sign ownership message"}
               </button>

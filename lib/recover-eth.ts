@@ -350,7 +350,17 @@ async function approvalLogs(
       continue;
     }
   }
-  throw new Error("Approval range unavailable");
+  // An explorer outage must not be the only path to approval history.
+  // RPC uses the same event signature and indexed owner filter.
+  const filter = {
+    fromBlock: "0x" + from.toString(16),
+    toBlock: "0x" + to.toString(16),
+    topics: [topic0, padAddress(address)],
+    ...(topic0 === PERMIT2_APPROVAL_TOPIC ? { address: PERMIT2 } : {}),
+  };
+  const logs = await ethRpc("eth_getLogs", [filter]);
+  if (!Array.isArray(logs)) throw new Error("Approval range unavailable");
+  return logs as HistoryLog[];
 }
 
 async function routescanApprovals(address: string, warnings: string[]) {

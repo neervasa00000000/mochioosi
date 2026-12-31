@@ -27,6 +27,13 @@ import {
   isEthereumMainnet,
   lookalikeToken,
 } from "@/lib/recover-eth-tokens";
+import {
+  connectEthereumWallet,
+  walletConnectionError,
+  type EthereumProvider,
+} from "@/lib/ethereum-wallet";
+import { useEthereumWallets } from "./use-ethereum-wallets";
+import { readJson as readOnlyJson } from "@/lib/client-request";
 import { SolRecovery } from "./sol-recovery";
 import { actionSnapshot, selectActions } from "@/lib/recovery-preview";
 import { short } from "@/lib/format";
@@ -53,12 +60,6 @@ type SolanaProvider = {
   signTransaction: (transaction: Transaction) => Promise<Transaction>;
 };
 
-type EthereumProvider = {
-  request: (args: { method: string; params?: unknown[] }) => Promise<unknown>;
-  on?: (event: string, listener: (value: string) => void) => void;
-  removeListener?: (event: string, listener: (value: string) => void) => void;
-};
-
 declare global {
   interface Window {
     Buffer: typeof Buffer;
@@ -73,6 +74,8 @@ function solanaProvider() {
 }
 
 async function readJson<T>(url: string, init?: RequestInit) {
+  if (!init?.method || init.method === "GET")
+    return readOnlyJson<T>(url, init?.signal ?? undefined);
   const response = await fetch(url, init);
   const payload = (await response.json()) as T & { error?: string };
   if (!response.ok) throw new Error(payload.error || "Request failed.");
@@ -103,9 +106,7 @@ export function RecoverPanel({
   const [burnAck, setBurnAck] = useState(false);
   const [lookalikeAck, setLookalikeAck] = useState(false);
   const [walletChain, setWalletChain] = useState("");
-  const [providers, setProviders] = useState<
-    { name: string; provider: EthereumProvider }[]
-  >([]);
+  const providers = useEthereumWallets(scan.chain === "ethereum");
   const [provider, setProvider] = useState<EthereumProvider | null>(null);
   const [choosing, setChoosing] = useState(false);
   const [connecting, setConnecting] = useState(false);
@@ -120,32 +121,6 @@ export function RecoverPanel({
     setPhase("idle");
     if (scan.mode === "live" && scan.chain !== "bitcoin") void load();
   }, [scan.address, scan.mode, scan.chain]);
-  useEffect(() => {
-    if (scan.chain !== "ethereum") return;
-    // Discover extensions without asking any of them for an account or network.
-    function announce(event: Event) {
-      const detail = (event as CustomEvent).detail;
-      if (
-        typeof detail?.provider?.request !== "function" ||
-        typeof detail.info?.name !== "string"
-      )
-        return;
-      const name = detail.info.name
-        .replace(/[\u202a-\u202e\u2066-\u2069]/g, "")
-        .trim()
-        .slice(0, 50);
-      if (!name) return;
-      setProviders((old) =>
-        old.some((item) => item.provider === detail.provider)
-          ? old
-          : [...old, { name, provider: detail.provider }],
-      );
-    }
-    window.addEventListener("eip6963:announceProvider", announce);
-    window.dispatchEvent(new Event("eip6963:requestProvider"));
-    return () =>
-      window.removeEventListener("eip6963:announceProvider", announce);
-  }, [scan.chain]);
   useEffect(() => {
     if (!provider) return;
     const resetReview = () => {
@@ -323,6 +298,7 @@ export function RecoverPanel({
   }
 
   async function connectEthereum(extension: EthereumProvider) {
+    if (connecting || acting) return;
     setConnecting(true);
     setConnectionError("");
     setReview(false);
@@ -331,22 +307,13 @@ export function RecoverPanel({
     setWallet("");
     setWalletChain("");
     try {
-      const accounts = await extension.request({
-        method: "eth_requestAccounts",
-      });
-      if (!Array.isArray(accounts) || !/^0x[0-9a-f]{40}$/i.test(accounts[0]))
-        throw new Error();
-      const chain = await extension.request({ method: "eth_chainId" });
+      const connected = await connectEthereumWallet(extension);
       setProvider(extension);
-      setWallet(accounts[0]);
-      setWalletChain(String(chain));
+      setWallet(connected.address);
+      setWalletChain(connected.chain);
       setChoosing(false);
     } catch (error) {
-      setConnectionError(
-        (error as { code?: number })?.code === 4001
-          ? "Connection cancelled. You can still browse permissions."
-          : "Couldn’t connect. Choose an Ethereum account in your wallet app, then try again. A Solana-only account won’t work here.",
-      );
+      setConnectionError(walletConnectionError(error));
     } finally {
       setConnecting(false);
     }
@@ -683,14 +650,6 @@ export function RecoverPanel({
                 {name}
               </button>
             ))
-          ) : window.ethereum ? (
-            <button
-              className="secondary-button"
-              disabled={connecting || acting}
-              onClick={() => connectEthereum(window.ethereum!)}
-            >
-              Use browser wallet
-            </button>
           ) : (
             <p>
               No Ethereum wallet detected. Open this page in your wallet’s
