@@ -1,6 +1,9 @@
 @import "tailwindcss";
 
 :root {
+  --font-sans: var(--font-website);
+  --font-display: var(--font-website);
+  --font-mono: var(--font-website);
   --paper: #f8f5ed;
   --paper-subtle: #eeebe2;
   --surface: #fffdf8;
@@ -2713,11 +2716,11 @@ html { scrollbar-gutter: stable; }
 .pulse-identity { display: flex; align-items: center; gap: 7px; min-width: 0; padding-right: 25px; }
 .pulse-identity svg { width: 17px; height: 17px; flex: none; }
 .pulse-identity strong { font-size: 13px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pulse-balance { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 3px 8px; font-family: var(--font-mono), monospace; font-size: 14px; font-weight: 500; }
+.pulse-balance { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 3px 8px; font-family: var(--font-mono), monospace; font-size: 12px; font-weight: 500; }
 .pulse-balance small { color: var(--muted); font: 12px var(--font-sans), sans-serif; }
 .pulse-balance .pulse-positive { color: var(--good); }
 .pulse-balance .pulse-negative { color: var(--risk); }
-.pulse-footer { display: flex; justify-content: space-between; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; }
+.pulse-footer { display: flex; justify-content: space-between; align-items: center; gap: 8px; color: var(--muted); font-size: 10.5px; }
 .pulse-footer > span { display: inline-flex; align-items: center; gap: 4px; color: var(--accent); }
 .pulse-options { position: absolute; top: 3px; right: 3px; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 6px; color: var(--muted); }
 .pulse-options:hover { color: var(--accent); background: var(--accent-wash); }

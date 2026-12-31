@@ -113,7 +113,7 @@ export function Pulse({
     <section className="pulse" aria-label="Saved wallet dashboard">
       <div className="pulse-heading">
         <h2>Your wallets</h2>
-        <p>Native balances · changes since your last scan</p>
+        <p>Native balances · since last scan</p>
         {wallets.length > 4 && (
           <button type="button" onClick={manage}>
             View all {wallets.length}

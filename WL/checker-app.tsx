@@ -144,8 +144,8 @@ export function CheckerApp() {
           <Fox brand mood="idle" />
           mochioosi
         </a>
-        <a className="saved-trigger" href="/">
-          Wallet explorer
+        <a className="saved-trigger" href="/" aria-label="Wallet explorer">
+          Explorer
         </a>
         <ThemeToggle />
       </header>

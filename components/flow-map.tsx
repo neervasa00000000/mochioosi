@@ -319,7 +319,7 @@ export function FlowMap({
                 textAnchor="middle"
                 fontSize={extra.length ? 17 : 13}
                 fontWeight="600"
-                fontFamily="monospace"
+                fontFamily="var(--font-website), sans-serif"
                 fill="var(--ink)"
                 stroke="var(--map-paper)"
                 strokeWidth="5"
