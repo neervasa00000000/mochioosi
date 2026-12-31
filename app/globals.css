@@ -2751,3 +2751,11 @@ html { scrollbar-gutter: stable; }
 .pulse-editor { width: min(420px, calc(100vw - 32px)); }
 
 .home:has(.scan-scene) .pulse { display: none; }
+
+/* Official supplied pixel mascot, with a static fallback before canvas loads. */
+.brand-mascot { display: inline-block; position: relative; aspect-ratio: 1; flex: none; vertical-align: middle; }
+.brand-mascot img, .brand-mascot canvas { display: block; width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; }
+.brand-mascot canvas { position: absolute; inset: 0; opacity: 0; }
+.brand-mascot[data-ready] canvas { opacity: 1; }
+.brand-mascot[data-ready] img { visibility: hidden; }
+.brand-mascot.scout-mini { width: 24px; height: 24px; }

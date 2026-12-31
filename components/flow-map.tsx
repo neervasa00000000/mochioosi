@@ -297,7 +297,7 @@ export function FlowMap({
               />
               {origin ? (
                 <image
-                  href="/mochi.svg"
+                  href="/brand/favicon-192.png"
                   x="-17"
                   y="-17"
                   width="34"
