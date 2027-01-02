@@ -26,10 +26,12 @@ export function Holdings({
   address,
   chain,
   filter,
+  query = "",
 }: {
   address: string;
   chain: ChainId;
   filter: string;
+  query?: string;
 }) {
   const kinds = visibleHoldingKinds(chain, filter);
   const kindKey = kinds.join("|");
@@ -56,7 +58,6 @@ export function Holdings({
               key={item}
               className="secondary-button"
               aria-pressed={item === active}
-              disabled={item === active}
               onClick={() => setKind(item)}
             >
               {item}
@@ -64,12 +65,12 @@ export function Holdings({
           ))}
         </div>
       )}
-      <Pages key={address + active} address={address} kind={active} />
+      <Pages key={address + active} address={address} kind={active} query={query} />
     </section>
   );
 }
 
-function Pages({ address, kind }: { address: string; kind: string }) {
+function Pages({ address, kind, query }: { address: string; kind: string; query: string }) {
   const [pages, setPages] = useState<Page[]>([]),
     [cursor, setCursor] = useState(""),
     [retry, setRetry] = useState(0),
@@ -112,6 +113,9 @@ function Pages({ address, kind }: { address: string; kind: string }) {
       page.rows.map((row) => [row.id, { row, page }] as const),
     ),
   );
+  const matches = Array.from(unique.values()).filter(({ row }) =>
+    !query.trim() || (row.name + " " + row.id).toLowerCase().includes(query.trim().toLowerCase())
+  );
   return (
     <>
       <p role="status">
@@ -129,7 +133,8 @@ function Pages({ address, kind }: { address: string; kind: string }) {
           blank.
         </small>
       )}
-      {Array.from(unique.values()).map(({ row, page }) => (
+      {!loading && !error && query.trim() && !matches.length && <p className="empty-message">No collectibles match this search.</p>}
+      {matches.map(({ row, page }) => (
         <div className="holding" key={row.id}>
           <div className="holding-identity">
             <Artwork row={row} />

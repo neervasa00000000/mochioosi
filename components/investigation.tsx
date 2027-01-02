@@ -535,9 +535,9 @@ export function Investigation({
             <Plus size={17} />
           </button>
         </form>
-        <button className="secondary-button" onClick={() => choose(root)}>
-          Return to starting wallet
-        </button>
+        {focus !== root && <button className="secondary-button" onClick={() => choose(root)}>
+          Starting wallet
+        </button>}
         <button
           className="secondary-button"
           onClick={() => {
@@ -546,7 +546,7 @@ export function Investigation({
           }}
         >
           <Network size={14} />
-          View connected addresses
+          Connections
         </button>
         <button
           className="inv-icon"
@@ -1028,7 +1028,7 @@ export function Investigation({
               )}
                 </div>
               </details>
-              <button onClick={reset}>Reset filters</button>
+              {(sort !== "newest" || Object.keys(defaults).some(key => filters[key as keyof typeof defaults] !== defaults[key as keyof typeof defaults])) && <button onClick={reset}>Reset filters</button>}
             </div>
           )}
           <h3>

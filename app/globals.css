@@ -2675,7 +2675,7 @@ html { scrollbar-gutter: stable; }
 .supported-networks svg { width: 18px; height: 18px; }
 .scan-privacy { margin-top: 10px; font-size: 12px; }
 .mast .wordmark { font-weight: 700; letter-spacing: -.04em; }
-.results .panel-heading h2 { font-size: clamp(24px, 2.3vw, 32px); letter-spacing: -.02em; font-weight: 600; }
+.results .panel-heading h2 { font-size: clamp(20px, 1.6vw, 24px); letter-spacing: -.02em; font-weight: 600; }
 .pixel-landscape {
   width: 100%;
   height: 30vw;
@@ -2759,3 +2759,24 @@ html { scrollbar-gutter: stable; }
 .brand-mascot[data-ready] canvas { opacity: 1; }
 .brand-mascot[data-ready] img { visibility: hidden; }
 .brand-mascot.scout-mini { width: 24px; height: 24px; }
+
+/* History is a compact status row, not another dashboard card. */
+.history-progress { padding: 8px 0; border: 0; border-radius: 0; background: transparent; gap: 8px 14px; font-size: 12px; }
+.history-progress > div { min-width: 0; }
+.history-progress .secondary-button { font-size: 12px; min-height: 36px; padding: 7px 10px; }
+.history-progress details { position: relative; }
+.history-progress details[open] { flex-basis: 100%; }
+
+@media (max-width: 760px) {
+  .results .wallet-bar { padding-block: 8px; gap: 12px; }
+  .wallet-bar-left { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+  .wallet-bar-left .chain-badge { justify-self: start; }
+  .wallet-bar-time { grid-column: 2; grid-row: 1; font-size: 10px; }
+  .wallet-bar-addr { grid-column: 1 / -1; min-width: 0; }
+  .wallet-bar-actions { width: 100%; position: relative; }
+  .wallet-bar-actions .wallet-download { position: static; }
+  .wallet-bar-actions .secondary-button { font-size: 11px; min-height: 38px; padding: 8px; }
+  .wallet-download-options { width: min(240px, calc(100vw - 40px)); }
+}
+
+.holdings button[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); background: var(--accent-wash); }
