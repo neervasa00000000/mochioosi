@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTheme } from "./theme";
 
 const WIDTH = 640;
@@ -83,6 +83,7 @@ function drawGarden(
 export function PixelLandscape() {
   const canvas = useRef<HTMLCanvasElement>(null);
   const { theme } = useTheme();
+  const [paintedTheme, setPaintedTheme] = useState<string | null>(null);
 
   useEffect(() => {
     const element = canvas.current;
@@ -100,8 +101,6 @@ export function PixelLandscape() {
     let lastDraw = 0;
 
     context.imageSmoothingEnabled = false;
-    context.fillStyle = night ? "#141d31" : "#f8f5ed";
-    context.fillRect(0, 0, WIDTH, HEIGHT);
 
     function paint() {
       if (!loaded) return;
@@ -137,6 +136,7 @@ export function PixelLandscape() {
     image.onload = () => {
       loaded = true;
       paint();
+      setPaintedTheme(theme);
       resume();
     };
     image.src = night ? "/pixel-garden-night.png" : "/pixel-garden-day.png";
@@ -153,7 +153,10 @@ export function PixelLandscape() {
 
   return (
     <div className="pixel-landscape" aria-hidden="true">
-      <canvas ref={canvas} width={WIDTH} height={HEIGHT} />
+      {/* Show the supplied scene before JavaScript and while a theme image decodes. */}
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={theme === "dark" ? "/pixel-garden-night.png" : "/pixel-garden-day.png"} width={WIDTH} height={HEIGHT} alt="" decoding="async" />
+      <canvas ref={canvas} width={WIDTH} height={HEIGHT} style={{opacity: paintedTheme === theme ? 1 : 0}} />
     </div>
   );
 }

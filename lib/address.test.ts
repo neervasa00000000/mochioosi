@@ -82,3 +82,17 @@ test("cursors are chain specific", () => {
   );
   assert.equal(validCursor("nope", "ethereum"), false);
 });
+
+
+test("Ethereum cursors work with browser Buffer implementations without base64url support", () => {
+  const original = globalThis.Buffer;
+  const cursor = original.from(JSON.stringify([[26000000, 1], null, null, null, null])).toString("base64url");
+  const compatible = Object.create(original);
+  compatible.from = (value: string, encoding: BufferEncoding) => {
+    if (encoding === "base64url") throw new Error("Unsupported browser encoding");
+    return original.from(value, encoding);
+  };
+  globalThis.Buffer = compatible;
+  try { assert.ok(validCursor(cursor, "ethereum")); }
+  finally { globalThis.Buffer = original; }
+});

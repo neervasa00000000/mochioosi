@@ -144,7 +144,7 @@ export function validCursor(value: string | null, chain?: ChainId | null) {
     try {
       const json =
         typeof Buffer !== "undefined"
-          ? Buffer.from(value, "base64url").toString("utf8")
+          ? Buffer.from(value.replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8")
           : atob(value.replace(/-/g, "+").replace(/_/g, "/"));
       const parsed = JSON.parse(json) as unknown;
       if (Array.isArray(parsed)) {

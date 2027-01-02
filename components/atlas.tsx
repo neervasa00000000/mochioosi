@@ -45,7 +45,10 @@ import { Coin, Fox } from "./marks";
 import { accountLabel } from "@/lib/account-kind";
 import { Pulse } from "./pulse";
 import { Holdings } from "./holdings";
-import { RecoverPanel } from "./recover";
+const RecoverPanel = dynamic(
+  () => import("./recover").then(module => module.RecoverPanel),
+  { ssr: false, loading: () => <p className="empty-message" role="status">Loading wallet tools…</p> },
+);
 
 const Investigation = dynamic(
   () => import("./investigation").then((m) => m.Investigation),

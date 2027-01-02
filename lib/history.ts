@@ -1,3 +1,4 @@
+import { Buffer } from "buffer";
 import type { Activity, HistoryPage, Scan } from "./types";
 
 export const feeds = [
@@ -15,7 +16,7 @@ export const historyBatch = 100;
 
 export function decodePositions(cursor?: string): Positions {
   if (!cursor || /^\d+$/.test(cursor)) return initialPositions();
-  const decoded = JSON.parse(Buffer.from(cursor, "base64url").toString());
+  const decoded = JSON.parse(Buffer.from(cursor.replace(/-/g, "+").replace(/_/g, "/"), "base64").toString());
   if (Number.isSafeInteger(decoded?.block_number)) return initialPositions();
   if (
     !Array.isArray(decoded) ||

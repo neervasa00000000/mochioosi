@@ -2634,13 +2634,14 @@ html { scrollbar-gutter: stable; }
   --flow-out: #ff9870;
   --flow-other: #a5ace5;
 }
-.theme-toggle { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-width: 42px; min-height: 42px; padding: 8px; border-radius: 8px; font-size: 13px; flex: none; }
+.theme-toggle { width: 128px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-width: 42px; min-height: 42px; padding: 8px; border-radius: 8px; font-size: 13px; flex: none; }
 .theme-toggle:hover { background: var(--paper-subtle); }
+.mast button.theme-toggle:hover { color: var(--ink); }
 [data-theme="dark"] ::selection { background: #72412b; color: var(--ink); }
 [data-theme="dark"] .home { background: var(--paper); position: relative; isolation: isolate; }
 [data-theme="dark"] .chain-badge { background: var(--paper-subtle); color: var(--ink); }
 [data-theme="dark"] .expand-button:hover:not(:disabled) { background: #d6d2ca; }
-@media(max-width:760px) { .theme-toggle span { display: none; } .mast { gap: 10px; } }
+@media(max-width:760px) { .theme-toggle { width: 42px; } .theme-toggle span { display: none; } .mast { gap: 10px; } }
 
 .mast .theme-toggle { font-size: 13px; }
 
@@ -2685,7 +2686,8 @@ html { scrollbar-gutter: stable; }
   margin-top: auto;
   pointer-events: none;
 }
-.pixel-landscape canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; object-fit: cover; object-position: center bottom; }
+.pixel-landscape img, .pixel-landscape canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; object-fit: cover; object-position: center bottom; }
+.pixel-landscape canvas { position: absolute; inset: 0; }
 .scan-scene { padding-top: 0; }
 .scan-scene h1 { font-family: var(--font-display), Georgia, serif; letter-spacing: -.025em; }
 .primary-button, .secondary-button, .theme-toggle { transition: background-color .16s ease, border-color .16s ease, color .16s ease; }
@@ -2698,7 +2700,7 @@ html { scrollbar-gutter: stable; }
   .intro h1 { font-size: clamp(36px, 8.8vw, 54px); }
   .intro > p { margin: 12px auto 19px; font-size: 14px; }
   .pixel-landscape { height: 200px; flex-basis: 200px; }
-  .pixel-landscape canvas { object-position: right bottom; }
+  .pixel-landscape img, .pixel-landscape canvas { object-position: right bottom; }
   .supported-networks { gap: 18px; }
   .intro .address-row .scan-btn { min-height: 48px; }
 }
